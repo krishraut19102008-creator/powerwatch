@@ -1,5 +1,6 @@
 import csv
 import io
+import math
 import random
 import statistics
 from collections import defaultdict
@@ -178,8 +179,90 @@ def parse_csv_rows(csv_text: str) -> list[dict]:
     return readings
 
 
+def _avg_path_length(n: int) -> float:
+    """Average path length of unsuccessful search in a BST (Isolation Forest c(n))."""
+    if n <= 1:
+        return 0.0
+    if n == 2:
+        return 1.0
+    return 2.0 * (math.log(n - 1) + 0.5772156649) - (2.0 * (n - 1) / n)
+
+
+def _build_isolation_tree(
+    rows: list[tuple[float, ...]],
+    rng: random.Random,
+    depth: int,
+    max_depth: int,
+) -> dict:
+    """Recursively build one random isolation tree."""
+    n = len(rows)
+    if depth >= max_depth or n <= 1:
+        return {"leaf": True, "size": n}
+
+    num_dims = len(rows[0])
+    dims = list(range(num_dims))
+    rng.shuffle(dims)
+
+    for dim in dims:
+        col = [r[dim] for r in rows]
+        lo, hi = min(col), max(col)
+        if hi > lo:
+            split = rng.uniform(lo, hi)
+            left = [r for r in rows if r[dim] < split]
+            right = [r for r in rows if r[dim] >= split]
+            if left and right:
+                return {
+                    "leaf": False,
+                    "dim": dim,
+                    "split": split,
+                    "left": _build_isolation_tree(left, rng, depth + 1, max_depth),
+                    "right": _build_isolation_tree(right, rng, depth + 1, max_depth),
+                }
+
+    return {"leaf": True, "size": n}
+
+
+def _tree_path_length(point: tuple[float, ...], node: dict, depth: int = 0) -> float:
+    """Compute path length h(x) of a single point inside an isolation tree."""
+    if node["leaf"]:
+        return depth + _avg_path_length(node["size"])
+    if point[node["dim"]] < node["split"]:
+        return _tree_path_length(point, node["left"], depth + 1)
+    return _tree_path_length(point, node["right"], depth + 1)
+
+
+def score_isolation_forest(
+    features: list[tuple[float, ...]],
+    n_trees: int = 64,
+    seed: int = 42,
+) -> list[float]:
+    """Pure-Python Isolation Forest anomaly score s(x, n) in [0, 1]."""
+    n = len(features)
+    if n < 4:
+        return [0.5 for _ in features]
+
+    rng = random.Random(seed)
+    sample_size = min(n, 256)
+    max_depth = max(1, math.ceil(math.log2(sample_size)))
+    c_n = _avg_path_length(sample_size)
+    if c_n <= 0:
+        return [0.5 for _ in features]
+
+    trees = []
+    for _ in range(n_trees):
+        sample = rng.sample(features, sample_size) if n > sample_size else list(features)
+        trees.append(_build_isolation_tree(sample, rng, 0, max_depth))
+
+    scores = []
+    for pt in features:
+        avg_h = sum(_tree_path_length(pt, tree) for tree in trees) / n_trees
+        score = 2.0 ** (-avg_h / c_n)
+        scores.append(round(score, 3))
+    return scores
+
+
 def build_predictor(daily_totals: list[tuple[str, float]], avg_daily: float) -> dict:
-    """Predict next-day, 7-day, and 30-day usage using linear regression over daily totals."""
+    """Predict next-day, 7-day, and 30-day usage using OLS linear regression with backtest metrics."""
     n = len(daily_totals)
     if n == 0:
         return {
@@ -187,18 +270,25 @@ def build_predictor(daily_totals: list[tuple[str, float]], avg_daily: float) -> 
             "next_7_days_kwh": 0.0,
             "next_30_days_kwh": 0.0,
             "daily_slope_kwh": 0.0,
+            "mae_kwh": 0.0,
+            "r2_score": 0.0,
             "trend_label": "Insufficient data",
+            "historical_fit": [],
             "forecast_series": [],
         }
 
     if n == 1:
-        val = round(daily_totals[0][1], 2)
+        day_lbl, raw_val = daily_totals[0]
+        val = round(raw_val, 2)
         return {
             "next_day_kwh": val,
             "next_7_days_kwh": round(val * 7, 1),
             "next_30_days_kwh": round(val * 30, 1),
             "daily_slope_kwh": 0.0,
+            "mae_kwh": 0.0,
+            "r2_score": 1.0,
             "trend_label": "Baseline (single day)",
+            "historical_fit": [{"date": day_lbl, "actual": val, "predicted": val}],
             "forecast_series": [{"day": f"Day +{i}", "units": val} for i in range(1, 8)],
         }
 
@@ -210,6 +300,25 @@ def build_predictor(daily_totals: list[tuple[str, float]], avg_daily: float) -> 
     denom = sum((x - x_mean) ** 2 for x in xs)
     slope = sum((x - x_mean) * (y - y_mean) for x, y in zip(xs, ys)) / denom if denom else 0.0
     intercept = y_mean - slope * x_mean
+
+    historical_fit = []
+    abs_errors = []
+    ss_res = 0.0
+    ss_tot = sum((y - y_mean) ** 2 for y in ys)
+    for idx, (day_lbl, actual) in enumerate(daily_totals):
+        fitted = max(0.0, slope * idx + intercept)
+        abs_errors.append(abs(actual - fitted))
+        ss_res += (actual - fitted) ** 2
+        historical_fit.append(
+            {
+                "date": day_lbl,
+                "actual": round(actual, 2),
+                "predicted": round(fitted, 2),
+            }
+        )
+
+    mae_kwh = round(statistics.mean(abs_errors), 2) if abs_errors else 0.0
+    r2_score = round(max(0.0, 1.0 - (ss_res / ss_tot)), 2) if ss_tot > 0 else 1.0
 
     forecast_series = []
     for step in range(7):
@@ -233,18 +342,21 @@ def build_predictor(daily_totals: list[tuple[str, float]], avg_daily: float) -> 
         "next_7_days_kwh": next_7,
         "next_30_days_kwh": next_30,
         "daily_slope_kwh": round(slope, 2),
+        "mae_kwh": mae_kwh,
+        "r2_score": r2_score,
         "trend_label": trend_label,
+        "historical_fit": historical_fit,
         "forecast_series": forecast_series,
     }
 
 
 def diagnose_anomaly(row: dict) -> dict:
-    """AI Energy Detective: classify suspect root cause and severity for a flagged spike."""
+    """Energy Detective: classify suspect root cause and severity for a flagged spike."""
     slot = row["slot"]
     ratio = row["ratio"]
     excess = row["excess_units"]
 
-    if ratio >= 2.5:
+    if ratio >= 2.5 or row.get("isolation_score", 0.0) >= 0.72:
         severity = "Critical"
     elif ratio >= 2.0:
         severity = "High"
@@ -461,8 +573,9 @@ def analyze_readings(
     alert_ratio: float = 1.8,
     night_limit: float = 3.5,
     emission_factor: float = CO2_KG_PER_KWH,
+    date_bounds: dict | None = None,
 ) -> dict:
-    """Compute baselines, detective diagnostics, predictions, carbon, budget, and score."""
+    """Compute baselines, Isolation Forest + Z-score anomalies, predictions, carbon, budget, and score."""
     slot_groups: dict[str, list[float]] = defaultdict(list)
     hour_groups: dict[str, list[float]] = defaultdict(list)
     daily_map: dict[str, float] = defaultdict(float)
@@ -480,23 +593,44 @@ def analyze_readings(
         robust_std = max(1.4826 * mad, 0.25)
         slot_stats[slot] = (med, robust_std)
 
+    pre_features = []
+    pre_meta = []
+    for r in readings:
+        baseline, robust_std = slot_stats[r["slot"]]
+        ratio = r["units"] / baseline if baseline > 0 else 1.0
+        z_score = (r["units"] - baseline) / robust_std
+        diff = r["units"] - baseline
+        pre_features.append((r["units"], ratio, z_score, diff))
+        pre_meta.append((baseline, ratio, z_score, diff))
+
+    iso_scores = score_isolation_forest(pre_features, n_trees=64, seed=42)
+
     enriched = []
     anomalies = []
     slot_anomalies: dict[str, int] = defaultdict(int)
     excess_units_total = 0.0
 
-    for r in readings:
-        baseline, robust_std = slot_stats[r["slot"]]
-        ratio = r["units"] / baseline if baseline > 0 else 1.0
-        z_score = (r["units"] - baseline) / robust_std
+    for r, (baseline, ratio, z_score, diff), iso_score in zip(readings, pre_meta, iso_scores):
         night_breach = r["slot"] == "Night" and r["units"] >= night_limit
-        is_anomaly = (
-            (ratio >= alert_ratio and (r["units"] - baseline) >= 0.8)
-            or (z_score >= 3.0 and (r["units"] - baseline) >= 1.0)
-            or night_breach
-        )
+        ratio_breach = ratio >= alert_ratio and diff >= 0.8
+        z_breach = z_score >= 3.0 and diff >= 1.0
+        iso_breach = iso_score >= 0.62 and ratio >= 1.5 and diff >= 0.8
+        is_anomaly = ratio_breach or z_breach or night_breach or iso_breach
 
-        excess = max(0.0, r["units"] - baseline) if is_anomaly else 0.0
+        triggers = []
+        if iso_breach or iso_score >= 0.58:
+            triggers.append("Isolation Forest")
+        if ratio_breach or z_breach:
+            triggers.append("Robust Z-Score")
+        if night_breach:
+            triggers.append("Night Limit")
+        detection_method = " + ".join(triggers) if triggers else "Normal Baseline"
+
+        # Transparent 0-99% confidence derived from Isolation score + Z-score + ratio
+        conf_raw = (iso_score * 55.0) + min(25.0, max(0.0, z_score) * 4.0) + min(20.0, max(0.0, ratio - 1.0) * 10.0)
+        confidence_pct = int(round(max(5.0, min(99.0, conf_raw))))
+
+        excess = max(0.0, diff) if is_anomaly else 0.0
         excess_units_total += excess
 
         row = {
@@ -508,6 +642,9 @@ def analyze_readings(
             "baseline": round(baseline, 2),
             "ratio": round(ratio, 2),
             "z_score": round(z_score, 2),
+            "isolation_score": iso_score,
+            "confidence_pct": confidence_pct,
+            "detection_method": detection_method,
             "excess_units": round(excess, 2),
             "status": "Anomaly" if is_anomaly else "Normal",
             "note": r["note"],
@@ -517,7 +654,7 @@ def analyze_readings(
             anomalies.append(row)
             slot_anomalies[r["slot"]] += 1
 
-    anomalies.sort(key=lambda item: (item["ratio"], item["units"]), reverse=True)
+    anomalies.sort(key=lambda item: (item["ratio"], item["isolation_score"], item["units"]), reverse=True)
     detective_items = [diagnose_anomaly(a) for a in anomalies]
 
     total_units = round(sum(r["units"] for r in readings), 2)
@@ -538,6 +675,9 @@ def analyze_readings(
         key=lambda item: item[0],
     )
     peak_hour, peak_hour_avg = max(hourly_averages, key=lambda item: item[1])
+    max_reading = max(enriched, key=lambda item: item["units"])
+    last_reading = enriched[-1]
+    peak_day_entry = max(daily_totals, key=lambda item: item[1])
 
     predictor = build_predictor(daily_totals, avg_daily_units)
     appliances = estimate_appliance_usage(enriched, total_units)
@@ -562,9 +702,15 @@ def analyze_readings(
             cells.append(
                 {
                     "hour": f"{hr:02d}:00",
+                    "slot": item["slot"] if item else get_time_slot(hr),
                     "units": item["units"] if item else None,
+                    "baseline": item["baseline"] if item else None,
+                    "z_score": item["z_score"] if item else None,
+                    "isolation_score": item["isolation_score"] if item else None,
+                    "confidence_pct": item["confidence_pct"] if item else None,
                     "status": item["status"] if item else "Missing",
                     "ratio": item["ratio"] if item else 0,
+                    "note": item["note"] if item else "",
                 }
             )
         heatmap_rows.append({"date": d, "cells": cells})
@@ -597,6 +743,9 @@ def analyze_readings(
             "units": top["units"],
             "baseline": top["baseline"],
             "ratio": top["ratio"],
+            "isolation_score": top["isolation_score"],
+            "confidence_pct": top["confidence_pct"],
+            "detection_method": top["detection_method"],
             "suspect": top["suspect"],
             "message": (
                 "Possible explanation: Unusual appliance usage or a potential electrical fault. "
@@ -625,7 +774,10 @@ def analyze_readings(
                 "severity": item["severity"],
                 "title": f"Unusual {item['slot']} Usage ({item['units']:.1f} units)",
                 "timestamp": f"{item['date']} {item['hour']}",
-                "metric_summary": f"{item['units']:.2f} kWh vs {item['baseline']:.2f} kWh baseline ({item['ratio']:.1f}x)",
+                "metric_summary": f"{item['units']:.2f} kWh vs {item['baseline']:.2f} kWh baseline ({item['ratio']:.1f}x | {item['confidence_pct']}% conf.)",
+            "isolation_score": item["isolation_score"],
+            "confidence_pct": item["confidence_pct"],
+            "detection_method": item["detection_method"],
                 "suspect": item["suspect"],
                 "action": item["detective_action"],
                 "cost_impact": round(item["excess_units"] * tariff, 2),
@@ -663,6 +815,19 @@ def analyze_readings(
             "estimated_monthly_waste_cost": estimated_monthly_waste_cost,
             "peak_hour": peak_hour,
             "peak_hour_avg": peak_hour_avg,
+            "peak_reading_units": max_reading["units"],
+            "peak_reading_at": f"{max_reading['date']} {max_reading['hour']}",
+            "latest_reading_at": f"{last_reading['date']} {last_reading['hour']}",
+            "peak_day": peak_day_entry[0],
+            "peak_day_units": peak_day_entry[1],
+            "model_name": "Isolation Forest (64 trees) + Median/MAD Robust Z-Score",
+        },
+        "date_bounds": date_bounds or {
+            "min_date": daily_totals[0][0],
+            "max_date": daily_totals[-1][0],
+            "available_dates": [d for d, _ in daily_totals],
+            "applied_start": daily_totals[0][0],
+            "applied_end": daily_totals[-1][0],
         },
         "primary_alert": primary_alert,
         "smart_alerts": smart_alerts,
@@ -800,10 +965,35 @@ def handle_analyze_request(req):
     if not csv_text:
         csv_text = load_sample_csv(scenario, seed=seed)
 
+    start_date = (req.form.get("start_date") or req.args.get("start_date") or "").strip()
+    end_date = (req.form.get("end_date") or req.args.get("end_date") or "").strip()
+
+    if req.is_json and req.json:
+        if not start_date and "start_date" in req.json:
+            start_date = str(req.json.get("start_date") or "").strip()
+        if not end_date and "end_date" in req.json:
+            end_date = str(req.json.get("end_date") or "").strip()
+
     try:
-        readings = parse_csv_rows(csv_text)
+        all_readings = parse_csv_rows(csv_text)
     except ValueError as exc:
         return {"error": str(exc)}, 400
+
+    available_dates = sorted({r["date"] for r in all_readings})
+    readings = [
+        r for r in all_readings
+        if (not start_date or r["date"] >= start_date) and (not end_date or r["date"] <= end_date)
+    ]
+    if not readings:
+        return {"error": f"No readings found between {start_date or '...'} and {end_date or '...'}."}, 400
+
+    date_bounds = {
+        "min_date": available_dates[0],
+        "max_date": available_dates[-1],
+        "available_dates": available_dates,
+        "applied_start": start_date or available_dates[0],
+        "applied_end": end_date or available_dates[-1],
+    }
 
     return analyze_readings(
         readings,
@@ -812,4 +1002,5 @@ def handle_analyze_request(req):
         alert_ratio=alert_ratio,
         night_limit=night_limit,
         emission_factor=emission_factor,
+        date_bounds=date_bounds,
     ), 200

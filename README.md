@@ -4,10 +4,11 @@ PowerWatch is a Python web application that tracks hourly electricity consumptio
 
 ## Features
 
-- **Time-of-Day Baseline & Anomaly Detection:** Computes median baselines for Night, Morning, Afternoon, and Evening periods and flags unusual consumption spikes (for example, `6.0 units` at night vs a `2.0 units` normal baseline = `3.0x` baseline).
-- **Monthly Bill & Waste Estimation:** Calculates projected 30-day consumption and estimated monthly cost at an editable electricity rate (Rs./unit).
-- **Next-Day Usage Forecast:** Uses linear trend estimation over daily totals to project next-day consumption.
-- **Interactive Dashboard & CSV Upload:** Displays hourly and daily charts, filterable reading logs, and supports uploading custom CSV files (`date, hour, units`).
+- **Isolation Forest + Robust Z-Score Anomaly Detection:** Runs a pure-Python 64-tree Isolation Forest alongside Median/MAD Robust Z-Scores across Night, Morning, Afternoon, and Evening periods to flag spikes (e.g., `6.0 units` at night vs `2.0 units` normal baseline = `3.0x` baseline) with confidence percentages.
+- **Historical Backtest & Consumption Predictor:** Fits an OLS trend line over daily totals with historical Actual vs. Predicted backtest accuracy (`MAE` and `R²`) and a 7-day forecast.
+- **Global Date-Range Filter & Interactive Heatmap:** Filter the entire dashboard by date range and click any cell in the 24-hour heatmap to inspect exact kWh, baseline ratio, and Isolation Forest score.
+- **Live Telemetry Q&A & Appliance Simulator:** Query the analyzed dataset directly or simulate custom appliance runtime schedules in Python.
+- **Monthly Bill, Carbon & Audit Reports:** Estimates projected 30-day bills, CO₂ impact, and exports downloadable `.html`, `.txt`, `.csv`, and print-ready PDF audit reports.
 
 ## Project Structure
 

@@ -463,6 +463,7 @@ body {
 .field input[type="file"],
 .field input[type="number"],
 .field input[type="text"],
+.field input[type="date"],
 .field select,
 .inline-field select {
   font: inherit;
@@ -921,8 +922,8 @@ a:focus-visible,
   display: inline-block;
 }
 
-.leg-low { background-color: #dbeafe; }
-.leg-mid { background-color: #60a5fa; }
+.leg-low { background-color: #bbf7d0; }
+.leg-mid { background-color: #fde68a; }
 .leg-high { background-color: #f59e0b; }
 .leg-anom { background-color: #dc2626; }
 
@@ -972,11 +973,41 @@ a:focus-visible,
   transform: scale(1.08);
 }
 
+.hm-cell.is-selected {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
 .heatmap-readout {
   margin: 0.65rem 0 0;
   font-family: var(--font-mono);
   font-size: 0.82rem;
   color: var(--text-secondary);
+}
+
+.heatmap-inspector {
+  margin-block-start: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-subtle);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.65rem 1rem;
+  font-size: 0.83rem;
+}
+
+.hm-insp-item span {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.hm-insp-item strong {
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
 }
 
 /* Predictor & Mini KPIs */
@@ -1399,8 +1430,9 @@ a:focus-visible,
     --label-5: "Baseline";
     --label-6: "Ratio";
     --label-7: "Z-Score";
-    --label-8: "Status";
-    --label-9: "Note";
+    --label-8: "Iso Score";
+    --label-9: "Status";
+    --label-10: "Note";
   }
 
   .readings-table td:nth-child(2)::before { content: var(--label-2) ": "; font-weight: 600; }
@@ -1411,6 +1443,7 @@ a:focus-visible,
   .readings-table td:nth-child(7)::before { content: var(--label-7) ": "; font-weight: 600; }
   .readings-table td:nth-child(8)::before { content: var(--label-8) ": "; font-weight: 600; }
   .readings-table td:nth-child(9)::before { content: var(--label-9) ": "; font-weight: 600; }
+  .readings-table td:nth-child(10)::before { content: var(--label-10) ": "; font-weight: 600; }
 }
 
 .sim-actions {
@@ -1446,8 +1479,15 @@ a:focus-visible,
   .topbar-right,
   .control-card,
   .form-actions,
-  .mobile-menu-btn {
+  .mobile-menu-btn,
+  .mobile-bottom-nav,
+  .toast-container {
     display: none !important;
+  }
+
+  body {
+    background-color: #ffffff;
+    color: #0f172a;
   }
 
   .app-shell {
@@ -1458,6 +1498,80 @@ a:focus-visible,
     background-color: #ffffff;
     color: #0f172a;
     border: 1px solid #cbd5e1;
+  }
+}
+
+/* Q&A Telemetry Widget */
+.qa-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-end: 0.85rem;
+}
+
+.qa-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-block-end: 0.85rem;
+}
+
+.qa-form input[type="text"] {
+  flex: 1 1 260px;
+  min-block-size: 44px;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.qa-answer-box {
+  padding: 0.9rem 1rem;
+  border-radius: 8px;
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+/* Toast Notifications */
+.toast-container {
+  position: fixed;
+  inset-block-end: 1.25rem;
+  inset-inline-end: 1.25rem;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-inline-size: 340px;
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-inline-start: 4px solid var(--primary);
+  border-radius: 8px;
+  padding: 0.7rem 0.95rem;
+  box-shadow: var(--shadow-md);
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+.toast.toast-error {
+  border-inline-start-color: var(--danger);
+}
+
+@media (max-width: 960px) {
+  .toast-container {
+    inset-block-end: 4.5rem;
+    inset-inline: 1rem;
+    max-inline-size: none;
   }
 }
 

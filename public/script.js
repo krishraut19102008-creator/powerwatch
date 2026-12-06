@@ -1,8 +1,8 @@
 const VIEW_TITLES = {
-  overview: ["Executive Overview", "Executive Energy Overview"],
-  anomalies: ["Smart Alert Center", "Smart Alert Center & AI Energy Detective"],
-  analytics: ["Predictor & Heatmap", "Smart Predictor, Heatmap & Appliances"],
-  advisor: ["AI Advisor & Carbon", "AI Energy Advisor, Score & Carbon"],
+  overview: ["Overview", "PowerWatch Energy Overview"],
+  anomalies: ["Smart Alert Center", "Smart Alert Center & Isolation Forest Diagnostics"],
+  analytics: ["Predictor & Heatmap", "Consumption Predictor, Heatmap & Appliances"],
+  advisor: ["Advisor, Q&A & Carbon", "Energy Advisor, Live Data Q&A & Carbon"],
   simulator: ["Energy Simulator", "SmartBill, Budget & Appliance Simulator"],
   reports: ["Automated Reports", "Automated Energy Reports & Exports"],
   logs: ["Readings Log", "Meter Readings Audit Log"],
@@ -26,12 +26,15 @@ const apiDot = document.getElementById("api-dot");
 const apiStatusLabel = document.getElementById("api-status-label");
 const engineMeta = document.getElementById("engine-meta");
 const datasetPill = document.getElementById("dataset-pill");
+const latestMeterPill = document.getElementById("latest-meter-pill");
 
 const form = document.getElementById("analyze-form");
 const scenarioSelect = document.getElementById("scenario-select");
 const fileInput = document.getElementById("csv-file");
 const tariffInput = document.getElementById("tariff-input");
 const budgetInput = document.getElementById("budget-input");
+const startDateInput = document.getElementById("start-date-input");
+const endDateInput = document.getElementById("end-date-input");
 const submitBtn = document.getElementById("submit-btn");
 const sampleBtn = document.getElementById("sample-btn");
 const statusMsg = document.getElementById("status-msg");
@@ -39,6 +42,7 @@ const downloadCsvLink = document.getElementById("download-csv-link");
 
 const alertSection = document.getElementById("alert-section");
 const alertTimestamp = document.getElementById("alert-timestamp");
+const alertConfidenceTag = document.getElementById("alert-confidence-tag");
 const alertUnits = document.getElementById("alert-units");
 const alertSlotDesc = document.getElementById("alert-slot-desc");
 const alertBaseline = document.getElementById("alert-baseline");
@@ -84,10 +88,12 @@ const countAckEl = document.getElementById("count-ack");
 const countResEl = document.getElementById("count-res");
 const heatmapContainer = document.getElementById("heatmap-container");
 const heatmapHoverReadout = document.getElementById("heatmap-hover-readout");
+const heatmapInspector = document.getElementById("heatmap-inspector");
 const predictorTrendSub = document.getElementById("predictor-trend-sub");
 const predNextDay = document.getElementById("pred-next-day");
 const pred7Day = document.getElementById("pred-7-day");
 const pred30Day = document.getElementById("pred-30-day");
+const predMae = document.getElementById("pred-mae");
 const slotTbody = document.getElementById("slot-tbody");
 
 const effGradePill = document.getElementById("eff-grade-pill");
@@ -100,6 +106,10 @@ const carbonMonthly = document.getElementById("carbon-monthly");
 const carbonAvoidable = document.getElementById("carbon-avoidable");
 const carbonTrees = document.getElementById("carbon-trees");
 const advisorCardsContainer = document.getElementById("advisor-cards-container");
+const qaForm = document.getElementById("qa-form");
+const qaInput = document.getElementById("qa-input");
+const qaAnswerBox = document.getElementById("qa-answer-box");
+const qaChips = Array.from(document.querySelectorAll(".qa-chip"));
 
 const sbBudget = document.getElementById("sb-budget");
 const sbBill = document.getElementById("sb-bill");
@@ -139,9 +149,11 @@ const repFrequency = document.getElementById("rep-frequency");
 const repStyle = document.getElementById("rep-style");
 const reportLastGen = document.getElementById("report-last-gen");
 const reportPreviewBox = document.getElementById("report-preview-box");
+const downloadHtmlReportBtn = document.getElementById("download-html-report-btn");
 const downloadTxtReportBtn = document.getElementById("download-txt-report-btn");
 const downloadCsvReportBtn = document.getElementById("download-csv-report-btn");
 const printReportBtn = document.getElementById("print-report-btn");
+const toastContainer = document.getElementById("toast-container");
 
 const sidebarAvatar = document.getElementById("sidebar-avatar");
 const sidebarUserName = document.getElementById("sidebar-user-name");
@@ -176,7 +188,7 @@ const REPORT_PREFS_KEY = "powerwatch_report_prefs_v1";
 const THEME_STORAGE_KEY = "powerwatch_theme";
 
 function applyTheme(theme) {
-  const normalized = theme === "light" ? "light" : "dark";
+  const normalized = theme === "dark" ? "dark" : "light";
   document.documentElement.setAttribute("data-theme", normalized);
   try {
     localStorage.setItem(THEME_STORAGE_KEY, normalized);
@@ -191,6 +203,17 @@ function applyTheme(theme) {
   if (latestPayload) {
     renderCharts(latestPayload);
   }
+}
+
+function showToast(message, isError = false) {
+  if (!toastContainer) return;
+  const el = document.createElement("div");
+  el.className = `toast${isError ? " toast-error" : ""}`;
+  el.textContent = message;
+  toastContainer.appendChild(el);
+  setTimeout(() => {
+    el.remove();
+  }, 3400);
 }
 
 const DEFAULT_PROFILE = {
@@ -304,6 +327,11 @@ function renderAlert(alert) {
   }
   alertSection.hidden = false;
   alertTimestamp.textContent = `${alert.date} • ${alert.hour} (${alert.slot})`;
+  if (alertConfidenceTag) {
+    const isoText = typeof alert.isolation_score === "number" ? `Iso ${alert.isolation_score.toFixed(2)}` : "";
+    const confText = typeof alert.confidence_pct === "number" ? `${alert.confidence_pct}% conf.` : "";
+    alertConfidenceTag.textContent = [isoText, confText, alert.detection_method].filter(Boolean).join(" • ");
+  }
   alertUnits.textContent = `${alert.units.toFixed(1)} units`;
   alertSlotDesc.textContent = `${alert.slot}-time consumption`;
   alertBaseline.textContent = `${alert.baseline.toFixed(1)} units`;
@@ -318,6 +346,10 @@ function renderOverview(data) {
   const pred = data.predictor;
   const bud = data.budget;
   const carb = data.carbon;
+
+  if (latestMeterPill && s.latest_reading_at) {
+    latestMeterPill.textContent = `Latest: ${s.latest_reading_at} • Peak ${s.peak_reading_units.toFixed(1)} kWh`;
+  }
 
   kpiScore.textContent = `${eff.score}/100`;
   kpiScoreMeta.textContent = `Grade ${eff.grade} (${eff.status})`;
@@ -527,16 +559,61 @@ function renderSmartAlertCenter() {
 }
 
 function getHeatmapColor(cell, maxUnits) {
-  if (cell.units === null) return { bg: "#f1f5f9", fg: "#94a3b8" };
+  if (cell.units === null) return { bg: "#e2e8f0", fg: "#64748b" };
   if (cell.status === "Anomaly") return { bg: "#dc2626", fg: "#ffffff" };
   const ratio = maxUnits > 0 ? cell.units / maxUnits : 0;
   if (ratio >= 0.72) return { bg: "#f59e0b", fg: "#1e293b" };
-  if (ratio >= 0.48) return { bg: "#60a5fa", fg: "#0f172a" };
-  return { bg: "#dbeafe", fg: "#1e3a8a" };
+  if (ratio >= 0.48) return { bg: "#fde68a", fg: "#78350f" };
+  return { bg: "#bbf7d0", fg: "#14532d" };
+}
+
+function inspectHeatmapCell(dateStr, cell, btn) {
+  for (const el of heatmapContainer.querySelectorAll(".hm-cell.is-selected")) {
+    el.classList.remove("is-selected");
+  }
+  btn.classList.add("is-selected");
+  if (!heatmapInspector) return;
+
+  if (cell.units === null) {
+    heatmapInspector.hidden = false;
+    heatmapInspector.innerHTML = "";
+    const item = document.createElement("div");
+    item.className = "hm-insp-item";
+    const lbl = document.createElement("span");
+    lbl.textContent = `${dateStr} ${cell.hour}`;
+    const val = document.createElement("strong");
+    val.textContent = "No reading logged for this hour";
+    item.append(lbl, val);
+    heatmapInspector.appendChild(item);
+    return;
+  }
+
+  heatmapInspector.hidden = false;
+  heatmapInspector.innerHTML = "";
+  const fields = [
+    ["Timestamp", `${dateStr} ${cell.hour} (${cell.slot || "-"})`],
+    ["Actual Usage", `${cell.units.toFixed(2)} kWh`],
+    ["Slot Baseline", cell.baseline !== null ? `${cell.baseline.toFixed(2)} kWh (${cell.ratio.toFixed(2)}x)` : `${cell.ratio.toFixed(2)}x`],
+    ["Model Scores", `Iso ${cell.isolation_score !== null ? cell.isolation_score.toFixed(2) : "-"} | Z ${cell.z_score !== null ? cell.z_score.toFixed(2) : "-"}`],
+    ["Status / Confidence", `${cell.status} (${cell.confidence_pct || 0}% conf.)`],
+    ["Meter Note", cell.note || "Standard reading"],
+  ];
+
+  for (const [label, value] of fields) {
+    const box = document.createElement("div");
+    box.className = "hm-insp-item";
+    const s = document.createElement("span");
+    s.textContent = label;
+    const st = document.createElement("strong");
+    st.textContent = value;
+    box.append(s, st);
+    heatmapInspector.appendChild(box);
+  }
 }
 
 function renderHeatmap(heatmap) {
   heatmapContainer.innerHTML = "";
+  if (heatmapInspector) heatmapInspector.hidden = true;
   const grid = document.createElement("div");
   grid.className = "heatmap-grid";
 
@@ -568,11 +645,15 @@ function renderHeatmap(heatmap) {
       btn.textContent = cell.units !== null ? cell.units.toFixed(1) : "-";
       const desc =
         cell.units !== null
-          ? `${row.date} ${cell.hour}: ${cell.units.toFixed(2)} kWh (${cell.status}, ${cell.ratio.toFixed(1)}x baseline)`
+          ? `${row.date} ${cell.hour}: ${cell.units.toFixed(2)} kWh (${cell.status}, ${cell.ratio.toFixed(1)}x baseline, Iso ${cell.isolation_score !== null ? cell.isolation_score.toFixed(2) : "-"})`
           : `${row.date} ${cell.hour}: No reading`;
       btn.setAttribute("aria-label", desc);
       btn.addEventListener("mouseenter", () => { heatmapHoverReadout.textContent = desc; });
       btn.addEventListener("focus", () => { heatmapHoverReadout.textContent = desc; });
+      btn.addEventListener("click", () => {
+        heatmapHoverReadout.textContent = desc;
+        inspectHeatmapCell(row.date, cell, btn);
+      });
       grid.appendChild(btn);
     }
   }
@@ -581,10 +662,13 @@ function renderHeatmap(heatmap) {
 
 function renderPredictorAndSlots(data) {
   const pred = data.predictor;
-  predictorTrendSub.textContent = `Trend: ${pred.trend_label}`;
+  predictorTrendSub.textContent = `Trend: ${pred.trend_label} (R² = ${(pred.r2_score ?? 0).toFixed(2)})`;
   predNextDay.textContent = `${pred.next_day_kwh.toFixed(1)} kWh`;
   pred7Day.textContent = `${pred.next_7_days_kwh.toFixed(1)} kWh`;
   pred30Day.textContent = `${pred.next_30_days_kwh.toFixed(0)} kWh`;
+  if (predMae) {
+    predMae.textContent = `±${(pred.mae_kwh ?? 0).toFixed(2)} kWh`;
+  }
 
   slotTbody.innerHTML = "";
   for (const s of data.slot_summary) {
@@ -706,7 +790,7 @@ function renderReadingsTable(readings) {
   if (rows.length === 0) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.colSpan = 9;
+    td.colSpan = 10;
     td.textContent = "No readings match the selected filters.";
     tr.appendChild(td);
     readingsTbody.appendChild(tr);
@@ -729,6 +813,7 @@ function renderReadingsTable(readings) {
       r.baseline.toFixed(2),
       `${r.ratio.toFixed(2)}x`,
       r.z_score.toFixed(2),
+      typeof r.isolation_score === "number" ? r.isolation_score.toFixed(2) : "-",
     ];
     for (const val of cells) {
       const td = document.createElement("td");
@@ -1001,29 +1086,47 @@ function renderCharts(data) {
     },
   });
 
-  // 2. 7-Day Forecast chart
+  // 2. Historical Actual vs Predicted + 7-Day Forecast chart
   const forecastCtx = document.getElementById("forecast-chart").getContext("2d");
   if (forecastChart) forecastChart.destroy();
+  const histFit = data.predictor.historical_fit || [];
+  const futSeries = data.predictor.forecast_series || [];
+  const combinedLabels = [...histFit.map((h) => h.date.slice(5)), ...futSeries.map((f) => f.day)];
+  const actualSeries = [...histFit.map((h) => h.actual), ...futSeries.map(() => null)];
+  const predictedSeries = [...histFit.map((h) => h.predicted), ...futSeries.map((f) => f.units)];
+
   forecastChart = new Chart(forecastCtx, {
     type: "line",
     data: {
-      labels: data.predictor.forecast_series.map((f) => f.day),
+      labels: combinedLabels,
       datasets: [
         {
-          label: "Predicted Daily Usage (kWh)",
-          data: data.predictor.forecast_series.map((f) => f.units),
-          borderColor: "#4f46e5",
-          backgroundColor: "rgba(79, 70, 229, 0.1)",
-          fill: true,
+          label: "Actual Daily (kWh)",
+          data: actualSeries,
+          borderColor: actualColor,
+          backgroundColor: isLight ? "rgba(79, 70, 229, 0.08)" : "rgba(129, 140, 248, 0.1)",
           borderWidth: 2.2,
-          tension: 0.25,
+          pointRadius: 4,
+          tension: 0.2,
+        },
+        {
+          label: "OLS Trend & Forecast (kWh)",
+          data: predictedSeries,
+          borderColor: expectedColor,
+          borderDash: [5, 4],
+          borderWidth: 2,
+          pointRadius: 2.5,
+          tension: 0.2,
         },
       ],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      scales: { y: { beginAtZero: true } },
+      scales: {
+        x: { ticks: { color: textColor }, grid: { color: "transparent" } },
+        y: { beginAtZero: true, ticks: { color: textColor }, grid: { color: gridColor } },
+      },
     },
   });
 
@@ -1039,14 +1142,14 @@ function renderCharts(data) {
           data: data.appliances.map((a) => a.units),
           backgroundColor: APPLIANCE_COLORS,
           borderWidth: 2,
-          borderColor: "#ffffff",
+          borderColor: isLight ? "#ffffff" : "#13161b",
         },
       ],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { position: "bottom" } },
+      plugins: { legend: { position: "bottom", labels: { color: textColor } } },
     },
   });
 
@@ -1072,7 +1175,10 @@ function renderCharts(data) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      scales: { y: { beginAtZero: true } },
+      scales: {
+        x: { ticks: { color: textColor }, grid: { color: "transparent" } },
+        y: { beginAtZero: true, ticks: { color: textColor }, grid: { color: gridColor } },
+      },
     },
   });
 
@@ -1096,7 +1202,10 @@ function renderCharts(data) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      scales: { y: { beginAtZero: true } },
+      scales: {
+        x: { ticks: { color: textColor }, grid: { color: "transparent" } },
+        y: { beginAtZero: true, ticks: { color: textColor }, grid: { color: gridColor } },
+      },
     },
   });
 }
@@ -1114,6 +1223,8 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
     const alertRatioVal = ruleRatioSelect ? ruleRatioSelect.value : "1.8";
     const nightLimitVal = ruleNightLimitInput ? ruleNightLimitInput.value : "3.5";
     const efVal = profile.emissionFactor || "0.82";
+    const startDateVal = startDateInput ? startDateInput.value : "";
+    const endDateVal = endDateInput ? endDateInput.value : "";
     if (downloadCsvLink) {
       downloadCsvLink.href = `/api/sample_csv?scenario=${encodeURIComponent(scenarioVal)}`;
     }
@@ -1121,7 +1232,7 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
 
     if (useSampleOnly || !fileInput.files.length) {
       const seedVal = useFreshSeed ? (runCounter += 1) * 137 + (Date.now() % 997) : 0;
-      const q = `tariff=${encodeURIComponent(tariffVal)}&budget=${encodeURIComponent(budgetVal)}&scenario=${encodeURIComponent(scenarioVal)}&seed=${seedVal}&alert_ratio=${encodeURIComponent(alertRatioVal)}&night_limit=${encodeURIComponent(nightLimitVal)}&emission_factor=${encodeURIComponent(efVal)}`;
+      const q = `tariff=${encodeURIComponent(tariffVal)}&budget=${encodeURIComponent(budgetVal)}&scenario=${encodeURIComponent(scenarioVal)}&seed=${seedVal}&alert_ratio=${encodeURIComponent(alertRatioVal)}&night_limit=${encodeURIComponent(nightLimitVal)}&emission_factor=${encodeURIComponent(efVal)}&start_date=${encodeURIComponent(startDateVal)}&end_date=${encodeURIComponent(endDateVal)}`;
       response = await fetch(`/api/analyze?${q}`, { cache: "no-store" });
     } else {
       const formData = new FormData();
@@ -1132,6 +1243,8 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
       formData.append("alert_ratio", alertRatioVal);
       formData.append("night_limit", nightLimitVal);
       formData.append("emission_factor", efVal);
+      if (startDateVal) formData.append("start_date", startDateVal);
+      if (endDateVal) formData.append("end_date", endDateVal);
       response = await fetch("/api/analyze", {
         method: "POST",
         body: formData,
@@ -1153,11 +1266,20 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
     if (!response.ok) {
       setApiState("status-err", "Validation Error", "Python Flask API");
       setStatus(payload.error || "Failed to analyze dataset.", true);
+      showToast(payload.error || "Analysis failed.", true);
       return;
     }
 
     latestPayload = payload;
     simTariff.value = String(payload.summary.tariff_per_unit);
+    if (payload.date_bounds && startDateInput && endDateInput) {
+      startDateInput.min = payload.date_bounds.min_date;
+      startDateInput.max = payload.date_bounds.max_date;
+      endDateInput.min = payload.date_bounds.min_date;
+      endDateInput.max = payload.date_bounds.max_date;
+      if (!startDateInput.value) startDateInput.value = payload.date_bounds.applied_start;
+      if (!endDateInput.value) endDateInput.value = payload.date_bounds.applied_end;
+    }
 
     const sourceLabel =
       !useSampleOnly && fileInput.files.length
@@ -1182,11 +1304,17 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
     updateSimulator();
     computeApplianceSimulationStats();
     renderAutomatedReport();
+    if (qaAnswerBox && qaInput && qaInput.value.trim()) {
+      qaAnswerBox.textContent = answerDataQuestion(qaInput.value.trim());
+    }
     requestAnimationFrame(resizeAllCharts);
 
     const nowStr = new Date().toLocaleTimeString();
     const modeNote = useFreshSeed && !fileInput.files.length ? " (Live simulation)" : "";
     setStatus(`Analysis updated (${nowStr})${modeNote}: ${payload.summary.total_readings} readings processed from ${sourceLabel}.`);
+    if (useFreshSeed) {
+      showToast(`Analysis complete: ${payload.summary.anomaly_count} anomalies detected.`);
+    }
     for (const card of document.querySelectorAll(".kpi-card")) {
       card.classList.remove("kpi-flash");
       void card.offsetWidth;
@@ -1228,7 +1356,14 @@ form.addEventListener("submit", (e) => {
 
 scenarioSelect.addEventListener("change", () => {
   fileInput.value = "";
+  if (startDateInput) startDateInput.value = "";
+  if (endDateInput) endDateInput.value = "";
   runAnalysis(true, false);
+});
+
+fileInput.addEventListener("change", () => {
+  if (startDateInput) startDateInput.value = "";
+  if (endDateInput) endDateInput.value = "";
 });
 
 sampleBtn.addEventListener("click", () => {
@@ -1236,8 +1371,11 @@ sampleBtn.addEventListener("click", () => {
   scenarioSelect.value = "night_spike";
   tariffInput.value = "7.50";
   budgetInput.value = "15000";
+  if (startDateInput) startDateInput.value = "";
+  if (endDateInput) endDateInput.value = "";
   runCounter = 0;
   runAnalysis(true, false);
+  showToast("Reset to default 3-day sample dataset.");
 });
 
 filterSlotSelect.addEventListener("change", () => {
@@ -1255,6 +1393,7 @@ simFixWaste.addEventListener("change", updateSimulator);
 alertRulesForm.addEventListener("submit", (e) => {
   e.preventDefault();
   runAnalysis(false, false);
+  showToast("Updated anomaly detection thresholds.");
 });
 
 for (const btn of alertFilterButtons) {
@@ -1287,12 +1426,14 @@ triggerTestAlertBtn.addEventListener("click", () => {
     b.classList.toggle("is-active", b.dataset.alertFilter === "all");
   }
   renderSmartAlertCenter();
+  showToast("Simulated night fault alert added to queue.");
 });
 
 resetAlertStatesBtn.addEventListener("click", () => {
   testAlerts = [];
   saveAlertStates({});
   renderSmartAlertCenter();
+  showToast("Simulated night fault alert added to queue.");
 });
 
 exportAlertsBtn.addEventListener("click", () => {
@@ -1326,7 +1467,7 @@ exportAlertsBtn.addEventListener("click", () => {
 
 window.addEventListener("DOMContentLoaded", () => {
   const savedTheme = (() => {
-    try { return localStorage.getItem(THEME_STORAGE_KEY) || "dark"; } catch { return "dark"; }
+    try { return localStorage.getItem(THEME_STORAGE_KEY) || "light"; } catch { return "light"; }
   })();
   applyTheme(savedTheme);
 
@@ -1399,6 +1540,7 @@ if (runApplianceSimBtn) {
       updateSimulator();
       renderAutomatedReport();
       setStatus(`Appliance simulation complete: Projected bill Rs. ${payload.summary.estimated_monthly_bill.toFixed(0)}/mo.`);
+      showToast("Custom appliance schedule analyzed in Python.");
       switchView("overview");
     } catch {
       setStatus("Could not run simulated appliance schedule.", true);
@@ -1433,15 +1575,16 @@ if (downloadTxtReportBtn) {
     a.download = "powerwatch_energy_report.txt";
     a.click();
     URL.revokeObjectURL(url);
+    showToast("Downloaded TXT energy report.");
   });
 }
 
 if (downloadCsvReportBtn) {
   downloadCsvReportBtn.addEventListener("click", () => {
     if (!latestPayload) return;
-    const header = "date,hour,period,units_kwh,baseline_kwh,ratio,z_score,status,note";
+    const header = "date,hour,period,units_kwh,baseline_kwh,ratio,z_score,isolation_score,confidence_pct,status,note";
     const rows = latestPayload.readings.map(
-      (r) => `${r.date},${r.hour},${r.slot},${r.units},${r.baseline},${r.ratio},${r.z_score},${r.status},"${(r.note || "").replace(/"/g, '""')}"`
+      (r) => `${r.date},${r.hour},${r.slot},${r.units},${r.baseline},${r.ratio},${r.z_score},${r.isolation_score},${r.confidence_pct},${r.status},"${(r.note || "").replace(/"/g, '""')}"`
     );
     const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -1450,6 +1593,134 @@ if (downloadCsvReportBtn) {
     a.download = "powerwatch_analyzed_readings.csv";
     a.click();
     URL.revokeObjectURL(url);
+    showToast("Exported analyzed CSV.");
+  });
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+if (downloadHtmlReportBtn) {
+  downloadHtmlReportBtn.addEventListener("click", () => {
+    if (!latestPayload) return;
+    const p = loadProfile();
+    const s = latestPayload.summary;
+    const eff = latestPayload.efficiency;
+    const bud = latestPayload.budget;
+    const carb = latestPayload.carbon;
+    const anomalyRows = latestPayload.detective
+      .map(
+        (d) =>
+          `<tr><td>${escapeHtml(d.date)} ${escapeHtml(d.hour)}</td><td>${escapeHtml(d.slot)}</td><td>${d.units.toFixed(2)}</td><td>${d.baseline.toFixed(2)}</td><td>${d.ratio.toFixed(2)}x</td><td>${d.isolation_score.toFixed(2)} (${d.confidence_pct}%)</td><td>${escapeHtml(d.suspect)}</td></tr>`
+      )
+      .join("");
+    const recRows = latestPayload.advisor
+      .map(
+        (a) =>
+          `<li><strong>[${escapeHtml(a.priority)}] ${escapeHtml(a.title)}</strong> &mdash; ${escapeHtml(a.description)} (Est. savings: Rs. ${a.estimated_monthly_savings}/mo)</li>`
+      )
+      .join("");
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PowerWatch Audit Report - ${escapeHtml(p.facility)}</title>
+<style>
+  body { font-family: Arial, sans-serif; color: #0f172a; margin: 32px; line-height: 1.5; }
+  h1, h2 { margin-bottom: 6px; }
+  .meta { color: #475569; font-size: 14px; margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }
+  .box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; }
+  .box span { display: block; font-size: 12px; color: #64748b; }
+  .box strong { font-size: 18px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 24px; font-size: 13px; }
+  th, td { border: 1px solid #cbd5e1; padding: 8px; text-align: left; }
+  th { background: #f1f5f9; }
+</style>
+</head>
+<body>
+  <h1>PowerWatch Energy Audit Report</h1>
+  <p class="meta">Owner: ${escapeHtml(p.name)} | Facility: ${escapeHtml(p.facility)} (${escapeHtml(p.meterId)}) | Generated: ${escapeHtml(new Date().toLocaleString())}<br>Model: ${escapeHtml(s.model_name || "Isolation Forest + Robust Z-Score")}</p>
+  <div class="grid">
+    <div class="box"><span>Total Logged Energy</span><strong>${s.total_units.toFixed(1)} kWh (${s.days_analyzed}d)</strong></div>
+    <div class="box"><span>Projected Monthly Bill</span><strong>Rs. ${s.estimated_monthly_bill.toFixed(0)}</strong></div>
+    <div class="box"><span>Efficiency Score</span><strong>${eff.score}/100 (Grade ${escapeHtml(eff.grade)})</strong></div>
+    <div class="box"><span>Avoidable Waste</span><strong>${s.excess_units_total.toFixed(1)} kWh (Rs. ${s.estimated_monthly_waste_cost.toFixed(0)}/mo)</strong></div>
+  </div>
+  <h2>Detected Anomalies (${s.anomaly_count})</h2>
+  <table>
+    <thead><tr><th>Timestamp</th><th>Slot</th><th>Units</th><th>Baseline</th><th>Ratio</th><th>Iso Score</th><th>Suspect Cause</th></tr></thead>
+    <tbody>${anomalyRows || '<tr><td colspan="7">No anomalies flagged.</td></tr>'}</tbody>
+  </table>
+  <h2>Prioritized Recommendations &amp; Carbon Impact</h2>
+  <p>Monthly Carbon Footprint: <strong>${carb.monthly_co2_kg.toFixed(0)} kg CO2</strong> (Avoidable: ${carb.avoidable_monthly_co2_kg.toFixed(1)} kg CO2/mo). Budget Usage: ${bud.used_pct.toFixed(1)}% of Rs. ${bud.monthly_budget.toFixed(0)}.</p>
+  <ul>${recRows}</ul>
+</body>
+</html>`;
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "powerwatch_audit_report.html";
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Downloaded HTML Audit Report.");
+  });
+}
+
+function answerDataQuestion(question) {
+  if (!latestPayload) return "Run an analysis first to query the dataset.";
+  const q = question.toLowerCase();
+  const s = latestPayload.summary;
+  const bud = latestPayload.budget;
+  const det = latestPayload.detective;
+  const pred = latestPayload.predictor;
+
+  if (q.includes("day") || q.includes("max") || q.includes("highest")) {
+    return `Highest consumption day was ${s.peak_day} with ${s.peak_day_units.toFixed(1)} kWh. The single highest hourly reading was ${s.peak_reading_units.toFixed(2)} kWh at ${s.peak_reading_at}, while average peak hour across days is ${s.peak_hour} (${s.peak_hour_avg.toFixed(2)} kWh/hr).`;
+  }
+  if (q.includes("anomaly") || q.includes("spike") || q.includes("fault") || q.includes("night")) {
+    if (!det.length) {
+      return "No anomalies were detected under the current thresholds (Isolation Forest + Robust Z-Score).";
+    }
+    const top = det[0];
+    return `Top anomaly: ${top.date} at ${top.hour} (${top.slot}) recorded ${top.units.toFixed(2)} kWh vs a ${top.baseline.toFixed(2)} kWh baseline (${top.ratio.toFixed(1)}x, Isolation Score ${top.isolation_score.toFixed(2)}, ${top.confidence_pct}% confidence). Suspect: ${top.suspect}. Action: ${top.detective_action}`;
+  }
+  if (q.includes("save") || q.includes("reduce") || q.includes("waste")) {
+    const topAdv = latestPayload.advisor[0];
+    return `Detected ${s.excess_units_total.toFixed(1)} kWh of anomalous excess usage (~Rs. ${s.estimated_monthly_waste_cost.toFixed(0)}/month avoidable waste). Top recommendation: ${topAdv ? `${topAdv.title} — ${topAdv.description}` : "Shift peak loads away from " + s.peak_hour}.`;
+  }
+  if (q.includes("bill") || q.includes("cost") || q.includes("budget") || q.includes("why")) {
+    const budgetNote = bud.on_track
+      ? `within your Rs. ${bud.monthly_budget.toFixed(0)} budget (${bud.used_pct.toFixed(1)}% used)`
+      : `over your Rs. ${bud.monthly_budget.toFixed(0)} budget by Rs. ${Math.abs(bud.variance).toFixed(0)}`;
+    return `Projected monthly bill is Rs. ${s.estimated_monthly_bill.toFixed(0)} (${s.projected_monthly_units.toFixed(1)} kWh at Rs. ${s.tariff_per_unit.toFixed(2)}/kWh), which is ${budgetNote}. Main drivers: ${s.anomaly_count} anomaly spike(s) adding ~Rs. ${s.estimated_monthly_waste_cost.toFixed(0)}/mo and peak demand around ${s.peak_hour}.`;
+  }
+  if (q.includes("forecast") || q.includes("predict") || q.includes("accuracy") || q.includes("model")) {
+    return `Model (${s.model_name}) forecasts ${pred.next_day_kwh.toFixed(1)} kWh tomorrow and ${pred.next_7_days_kwh.toFixed(1)} kWh over the next 7 days (${pred.trend_label}). Historical OLS backtest MAE is ±${pred.mae_kwh.toFixed(2)} kWh (R² = ${pred.r2_score.toFixed(2)}).`;
+  }
+  return `Summary: ${s.total_units.toFixed(1)} kWh across ${s.days_analyzed} day(s) (avg ${s.avg_daily_units.toFixed(1)} kWh/day), ${s.anomaly_count} anomaly spike(s), peak day ${s.peak_day} (${s.peak_day_units.toFixed(1)} kWh), and projected bill Rs. ${s.estimated_monthly_bill.toFixed(0)}/mo. Try asking about your bill, peak day, latest anomaly, or savings.`;
+}
+
+for (const chip of qaChips) {
+  chip.addEventListener("click", () => {
+    const q = chip.dataset.qa || chip.textContent;
+    if (qaInput) qaInput.value = q;
+    if (qaAnswerBox) qaAnswerBox.textContent = answerDataQuestion(q);
+  });
+}
+
+if (qaForm) {
+  qaForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = (qaInput ? qaInput.value : "").trim();
+    if (!q) return;
+    if (qaAnswerBox) qaAnswerBox.textContent = answerDataQuestion(q);
   });
 }
 
@@ -1474,6 +1745,7 @@ if (profileSettingsForm) {
     tariffInput.value = updated.defaultTariff;
     budgetInput.value = updated.defaultBudget;
     profileSaveMsg.textContent = `Saved profile for ${updated.name} (${updated.meterId}) and updated dashboard defaults.`;
+    showToast("Saved profile and applied new defaults.");
     runAnalysis(true, false);
   });
 }

@@ -4,14 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
-  <title>PowerWatch — Enterprise Energy Intelligence Platform</title>
+  <title>PowerWatch — Smart Energy &amp; Anomaly Detection Platform</title>
   <script>
     (function () {
       try {
-        var t = localStorage.getItem("powerwatch_theme") || "dark";
+        var t = localStorage.getItem("powerwatch_theme") || "light";
         document.documentElement.setAttribute("data-theme", t);
       } catch (e) {
-        document.documentElement.setAttribute("data-theme", "dark");
+        document.documentElement.setAttribute("data-theme", "light");
       }
     })();
   </script>
@@ -45,7 +45,7 @@
           <li>
             <button type="button" class="nav-item" data-view="overview" aria-current="page">
               <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
-              <span>Executive Overview</span>
+              <span>Overview</span>
             </button>
           </li>
           <li>
@@ -64,7 +64,7 @@
           <li>
             <button type="button" class="nav-item" data-view="advisor">
               <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2a7 7 0 0 1 7 7c0 2.38-1.19 4.47-3 5.74V17a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-2.26C6.19 13.47 5 11.38 5 9a7 7 0 0 1 7-7z"/><line x1="9" y1="21" x2="15" y2="21"/></svg>
-              <span>AI Advisor &amp; Carbon</span>
+              <span>Advisor, Q&amp;A &amp; Carbon</span>
             </button>
           </li>
           <li>
@@ -122,7 +122,7 @@
           <div>
             <div class="heading-status-row">
               <h1 id="page-heading" class="page-heading">Overview Dashboard</h1>
-              <span class="system-online-pill">System Online</span>
+              <span id="latest-meter-pill" class="system-online-pill">System Online</span>
             </div>
             <p class="breadcrumb">PowerWatch Suite / <span id="crumb-view">Overview</span></p>
           </div>
@@ -173,6 +173,16 @@
               <input type="number" id="budget-input" name="budget" value="15000" min="100" max="500000" step="100" required>
             </div>
 
+            <div class="field field-compact">
+              <label for="start-date-input">From Date</label>
+              <input type="date" id="start-date-input" name="start_date">
+            </div>
+
+            <div class="field field-compact">
+              <label for="end-date-input">To Date</label>
+              <input type="date" id="end-date-input" name="end_date">
+            </div>
+
             <div class="form-actions">
               <button type="submit" id="submit-btn" class="btn btn-primary">Run Analysis</button>
               <button type="button" id="sample-btn" class="btn btn-outline">Reset Sample</button>
@@ -187,8 +197,9 @@
           <section id="alert-section" class="incident-banner" aria-live="polite" hidden>
             <div class="incident-top">
               <div class="incident-badge-group">
-                <span class="severity-pill">AI ENERGY DETECTIVE &mdash; POWERWATCH ALERT</span>
+                <span class="severity-pill">ISOLATION FOREST &mdash; POWERWATCH ALERT</span>
                 <span id="alert-timestamp" class="mono-tag">--</span>
+                <span id="alert-confidence-tag" class="mono-tag">--</span>
               </div>
               <button type="button" class="btn-text" id="view-all-anomalies-btn">Open Smart Alert Center &rarr;</button>
             </div>
@@ -240,7 +251,7 @@
 
               <article class="kpi-card">
                 <div class="kpi-top">
-                  <span class="kpi-label">AI Anomalies</span>
+                  <span class="kpi-label">ML Anomalies</span>
                   <span class="kpi-icon kpi-icon-crimson" aria-hidden="true">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
                   </span>
@@ -330,9 +341,9 @@
                 </div>
                 <p id="ov-budget-detail" class="budget-detail">--</p>
                 <hr class="divider">
-                <h3 class="mini-heading">Top AI Energy Advisor Actions</h3>
+                <h3 class="mini-heading">Top Energy-Saving Actions</h3>
                 <ul id="recommendations-list" class="insights-list">
-                  <li>Loading advisor actions...</li>
+                  <li>Loading recommendations...</li>
                 </ul>
               </div>
             </article>
@@ -404,33 +415,35 @@
             <div class="card-head">
               <div>
                 <h2 id="heatmap-heading" class="card-title">Energy Consumption Heatmap (Day &times; 24 Hours)</h2>
-                <p class="card-subtitle">Hover or focus any cell to inspect hourly kWh draw and anomaly status.</p>
+                <p class="card-subtitle">Hover or click any hour cell to inspect exact kWh draw, baseline ratio, and Isolation Forest score.</p>
               </div>
               <div class="heatmap-legend" aria-hidden="true">
-                <span>Low</span>
+                <span>Normal</span>
                 <span class="leg-box leg-low"></span>
                 <span class="leg-box leg-mid"></span>
                 <span class="leg-box leg-high"></span>
                 <span class="leg-box leg-anom"></span>
-                <span>Spike</span>
+                <span>Anomaly</span>
               </div>
             </div>
             <div id="heatmap-container" class="heatmap-scroll" tabindex="0" role="region" aria-labelledby="heatmap-heading"></div>
-            <p id="heatmap-hover-readout" class="heatmap-readout">Select or hover a heatmap cell to inspect details.</p>
+            <p id="heatmap-hover-readout" class="heatmap-readout">Hover or click any heatmap cell to inspect details.</p>
+            <div id="heatmap-inspector" class="heatmap-inspector" hidden></div>
           </section>
 
           <section class="charts-grid" aria-label="Predictor and Appliance Charts">
             <article class="card chart-card">
               <div class="card-head">
                 <div>
-                  <h2 class="card-title">Smart Consumption Predictor (7-Day Forecast)</h2>
-                  <p id="predictor-trend-sub" class="card-subtitle">Linear trend projection from daily meter totals.</p>
+                  <h2 class="card-title">Consumption Predictor (Actual vs. Predicted + 7-Day Forecast)</h2>
+                  <p id="predictor-trend-sub" class="card-subtitle">OLS regression trend fit against historical daily totals.</p>
                 </div>
               </div>
               <div class="predictor-pills">
                 <div class="mini-kpi"><span>Tomorrow</span><strong id="pred-next-day">--</strong></div>
                 <div class="mini-kpi"><span>Next 7 Days</span><strong id="pred-7-day">--</strong></div>
                 <div class="mini-kpi"><span>Next 30 Days</span><strong id="pred-30-day">--</strong></div>
+                <div class="mini-kpi"><span>Backtest MAE</span><strong id="pred-mae">--</strong></div>
               </div>
               <div class="chart-box">
                 <canvas id="forecast-chart" aria-label="7-day smart consumption forecast chart"></canvas>
@@ -555,15 +568,36 @@
             </article>
           </section>
 
-          <!-- AI Energy Advisor -->
+          <!-- Data-Driven Energy Advisor -->
           <section class="card" aria-labelledby="advisor-heading">
             <div class="card-head">
               <div>
-                <h2 id="advisor-heading" class="card-title">AI Energy Advisor &mdash; Prioritized Savings Plan</h2>
+                <h2 id="advisor-heading" class="card-title">Data-Driven Energy Advisor &mdash; Prioritized Savings Plan</h2>
                 <p class="card-subtitle">Actionable steps ranked by priority and estimated monthly Rs. savings.</p>
               </div>
             </div>
             <div id="advisor-cards-container" class="advisor-grid"></div>
+          </section>
+
+          <!-- Ask PowerWatch Data (Deterministic Telemetry Q&A) -->
+          <section class="card" aria-labelledby="qa-heading">
+            <div class="card-head">
+              <div>
+                <h2 id="qa-heading" class="card-title">Ask PowerWatch Data (Live Telemetry Q&amp;A)</h2>
+                <p class="card-subtitle">Query the analyzed dataset directly for answers computed from actual meter readings.</p>
+              </div>
+            </div>
+            <div class="qa-chips" role="group" aria-label="Sample questions">
+              <button type="button" class="filter-pill qa-chip" data-qa="Why is my electricity bill high?">Why is my bill high?</button>
+              <button type="button" class="filter-pill qa-chip" data-qa="Which day had maximum consumption?">Which day had max usage?</button>
+              <button type="button" class="filter-pill qa-chip" data-qa="What caused the latest anomaly?">What caused the latest anomaly?</button>
+              <button type="button" class="filter-pill qa-chip" data-qa="How much electricity and money can I save?">How much can I save?</button>
+            </div>
+            <form id="qa-form" class="qa-form">
+              <input type="text" id="qa-input" placeholder="Ask about your bill, peak day, anomalies, or savings..." aria-label="Ask a question about the electricity dataset">
+              <button type="submit" class="btn btn-primary">Ask Data</button>
+            </form>
+            <div id="qa-answer-box" class="qa-answer-box">Select a question above or type your own query to inspect the analyzed meter data.</div>
           </section>
         </div>
 
@@ -722,6 +756,7 @@
               </div>
               <div class="form-actions">
                 <button type="submit" class="btn btn-primary">Generate Report Now</button>
+                <button type="button" id="download-html-report-btn" class="btn btn-outline">Download Audit (.html)</button>
                 <button type="button" id="download-txt-report-btn" class="btn btn-outline">Download Report (.txt)</button>
                 <button type="button" id="download-csv-report-btn" class="btn btn-outline">Export Analyzed CSV</button>
                 <button type="button" id="print-report-btn" class="btn btn-outline">Print / Save PDF</button>
@@ -777,12 +812,13 @@
                     <th scope="col">Baseline</th>
                     <th scope="col">Ratio</th>
                     <th scope="col">Z-Score</th>
+                    <th scope="col">Iso Score</th>
                     <th scope="col">Status</th>
                     <th scope="col">Note</th>
                   </tr>
                 </thead>
                 <tbody id="readings-tbody">
-                  <tr><td colspan="9">Loading readings...</td></tr>
+                  <tr><td colspan="10">Loading readings...</td></tr>
                 </tbody>
               </table>
             </div>
@@ -878,5 +914,6 @@
       <span>Reports</span>
     </button>
   </nav>
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 </body>
 </html>
