@@ -50,8 +50,15 @@ const kpiForecastMain = document.getElementById("kpi-forecast-main");
 const kpiForecastMeta = document.getElementById("kpi-forecast-meta");
 const kpiMonthlyBill = document.getElementById("kpi-monthly-bill");
 const kpiBudgetMeta = document.getElementById("kpi-budget-meta");
-const kpiCarbon = document.getElementById("kpi-carbon");
-const kpiCarbonMeta = document.getElementById("kpi-carbon-meta");
+const kpiAnomaliesCount = document.getElementById("kpi-anomalies-count");
+const kpiAnomaliesMeta = document.getElementById("kpi-anomalies-meta");
+const eiActualVal = document.getElementById("ei-actual-val");
+const eiExpectedVal = document.getElementById("ei-expected-val");
+const eiCarbonVal = document.getElementById("ei-carbon-val");
+const themeToggleBtn = document.getElementById("theme-toggle-btn");
+const themeIconSun = document.getElementById("theme-icon-sun");
+const themeIconMoon = document.getElementById("theme-icon-moon");
+const themeToggleLabel = document.getElementById("theme-toggle-label");
 
 const applianceBarsOverview = document.getElementById("appliance-bars-overview");
 const ovBudgetUsedLabel = document.getElementById("ov-budget-used-label");
@@ -163,6 +170,25 @@ let testAlerts = [];
 const ALERT_STATE_KEY = "powerwatch_alert_states_v1";
 const PROFILE_STORAGE_KEY = "powerwatch_profile_v1";
 const REPORT_PREFS_KEY = "powerwatch_report_prefs_v1";
+const THEME_STORAGE_KEY = "powerwatch_theme";
+
+function applyTheme(theme) {
+  const normalized = theme === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", normalized);
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, normalized);
+  } catch {
+    // Ignore storage errors
+  }
+  const isLight = normalized === "light";
+  if (themeToggleBtn) themeToggleBtn.setAttribute("aria-pressed", String(isLight));
+  if (themeIconSun) themeIconSun.hidden = isLight;
+  if (themeIconMoon) themeIconMoon.hidden = !isLight;
+  if (themeToggleLabel) themeToggleLabel.textContent = isLight ? "Dark Mode" : "Light Mode";
+  if (latestPayload) {
+    renderCharts(latestPayload);
+  }
+}
 
 const DEFAULT_PROFILE = {
   name: "Krish Raut",
@@ -290,17 +316,25 @@ function renderOverview(data) {
   const bud = data.budget;
   const carb = data.carbon;
 
-  kpiScore.textContent = `${eff.score} / 100`;
-  kpiScoreMeta.textContent = `Grade ${eff.grade} (${eff.status}) • ${s.anomaly_count} spike(s)`;
+  kpiScore.textContent = `${eff.score}/100`;
+  kpiScoreMeta.textContent = `Grade ${eff.grade} (${eff.status})`;
 
-  kpiForecastMain.textContent = `${pred.next_day_kwh.toFixed(1)} kWh`;
-  kpiForecastMeta.textContent = `Tomorrow • 30d est: ${pred.next_30_days_kwh.toFixed(0)} kWh (${pred.trend_label})`;
+  kpiForecastMain.textContent = `${s.avg_daily_units.toFixed(1)} kWh`;
+  kpiForecastMeta.textContent = `Tomorrow forecast: ${pred.next_day_kwh.toFixed(1)} kWh (${pred.trend_label})`;
 
-  kpiMonthlyBill.textContent = `Rs. ${s.estimated_monthly_bill.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
-  kpiBudgetMeta.textContent = `${bud.used_pct.toFixed(0)}% of Rs. ${bud.monthly_budget.toLocaleString("en-IN")} budget`;
+  kpiMonthlyBill.textContent = `₹${s.estimated_monthly_bill.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+  kpiBudgetMeta.textContent = `${bud.used_pct.toFixed(0)}% of ₹${bud.monthly_budget.toLocaleString("en-IN")} budget`;
 
-  kpiCarbon.textContent = `${carb.monthly_co2_kg.toFixed(0)} kg CO2`;
-  kpiCarbonMeta.textContent = `Avoidable waste: ${carb.avoidable_monthly_co2_kg.toFixed(1)} kg CO2/mo`;
+  kpiAnomaliesCount.textContent = String(s.anomaly_count);
+  kpiAnomaliesMeta.textContent =
+    s.anomaly_count > 0
+      ? `Avoidable waste: ~₹${s.estimated_monthly_waste_cost.toFixed(0)}/mo`
+      : "No abnormal spikes flagged";
+
+  const lastReading = data.readings[data.readings.length - 1];
+  if (eiActualVal && lastReading) eiActualVal.textContent = `${lastReading.units.toFixed(1)} kWh`;
+  if (eiExpectedVal && lastReading) eiExpectedVal.textContent = `${lastReading.baseline.toFixed(1)} kWh`;
+  if (eiCarbonVal) eiCarbonVal.textContent = `${carb.monthly_co2_kg.toFixed(0)} kg`;
 
   if (s.anomaly_count > 0) {
     navAnomalyBadge.hidden = false;
@@ -898,10 +932,16 @@ function updateSimulator() {
 
 function renderCharts(data) {
   if (typeof Chart === "undefined") return;
-  Chart.defaults.font.family = '"Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-  Chart.defaults.color = "#475569";
+  const isLight = document.documentElement.getAttribute("data-theme") === "light";
+  const textColor = isLight ? "#475569" : "#a1aab8";
+  const gridColor = isLight ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.08)";
+  const actualColor = isLight ? "#4f46e5" : "#818cf8";
+  const expectedColor = "#22c55e";
 
-  // 1. Timeline chart
+  Chart.defaults.font.family = '"Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+  Chart.defaults.color = textColor;
+
+  // 1. Timeline chart (Energy Intelligence dual smooth curve)
   const timelineCtx = document.getElementById("timeline-chart").getContext("2d");
   if (timelineChart) timelineChart.destroy();
   timelineChart = new Chart(timelineCtx, {
@@ -912,27 +952,26 @@ function renderCharts(data) {
         {
           label: "Actual Usage (kWh)",
           data: data.readings.map((r) => r.units),
-          borderColor: "#2563eb",
-          backgroundColor: "rgba(37, 99, 235, 0.08)",
+          borderColor: actualColor,
+          backgroundColor: isLight ? "rgba(79, 70, 229, 0.09)" : "rgba(129, 140, 248, 0.12)",
           fill: true,
-          borderWidth: 2,
+          borderWidth: 2.5,
           pointBackgroundColor: data.readings.map((r) =>
-            r.status === "Anomaly" ? "#dc2626" : "#2563eb"
+            r.status === "Anomaly" ? "#ef4444" : actualColor
           ),
           pointBorderColor: data.readings.map((r) =>
-            r.status === "Anomaly" ? "#dc2626" : "#2563eb"
+            r.status === "Anomaly" ? "#ef4444" : actualColor
           ),
-          pointRadius: data.readings.map((r) => (r.status === "Anomaly" ? 5.5 : 2)),
-          tension: 0.2,
+          pointRadius: data.readings.map((r) => (r.status === "Anomaly" ? 5.5 : 1.5)),
+          tension: 0.4,
         },
         {
-          label: "Slot Baseline (kWh)",
+          label: "Expected Baseline (kWh)",
           data: data.readings.map((r) => r.baseline),
-          borderColor: "#64748b",
-          borderWidth: 1.5,
-          borderDash: [5, 4],
+          borderColor: expectedColor,
+          borderWidth: 2,
           pointRadius: 0,
-          tension: 0,
+          tension: 0.35,
         },
       ],
     },
@@ -940,8 +979,16 @@ function renderCharts(data) {
       responsive: true,
       maintainAspectRatio: false,
       scales: {
-        x: { ticks: { maxTicksLimit: 12 } },
-        y: { beginAtZero: true, title: { display: true, text: "Units (kWh)" } },
+        x: {
+          ticks: { maxTicksLimit: 12, color: textColor },
+          grid: { color: "transparent" },
+        },
+        y: {
+          beginAtZero: true,
+          ticks: { color: textColor },
+          grid: { color: gridColor, borderDash: [4, 4] },
+          title: { display: true, text: "Units (kWh)", color: textColor },
+        },
       },
     },
   });
@@ -1260,6 +1307,11 @@ exportAlertsBtn.addEventListener("click", () => {
 });
 
 window.addEventListener("DOMContentLoaded", () => {
+  const savedTheme = (() => {
+    try { return localStorage.getItem(THEME_STORAGE_KEY) || "dark"; } catch { return "dark"; }
+  })();
+  applyTheme(savedTheme);
+
   const profile = loadProfile();
   applyProfileToUI(profile);
   tariffInput.value = profile.defaultTariff;
@@ -1274,6 +1326,13 @@ window.addEventListener("DOMContentLoaded", () => {
   computeApplianceSimulationStats();
   runAnalysis(true, false);
 });
+
+if (themeToggleBtn) {
+  themeToggleBtn.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme") || "dark";
+    applyTheme(cur === "dark" ? "light" : "dark");
+  });
+}
 
 for (const el of [appAcHours, appGeyserHours, appWashHours, appLightHours, appFaultSpike]) {
   if (el) el.addEventListener("input", computeApplianceSimulationStats);
