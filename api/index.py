@@ -3,19 +3,44 @@ import io
 import os
 import statistics
 from collections import defaultdict
+from pathlib import Path
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PUBLIC_DIR = os.path.join(BASE_DIR, "public")
-SAMPLE_CSV_PATH = os.path.join(BASE_DIR, "data", "sample_usage.csv")
+API_DIR = Path(__file__).resolve().parent
+BASE_DIR = API_DIR.parent
+PUBLIC_DIR = str(BASE_DIR / "public")
+
+SAMPLE_CSV_CANDIDATES = (
+    API_DIR / "sample_usage.csv",
+    BASE_DIR / "data" / "sample_usage.csv",
+)
+
+# India CEA average grid emission factor (kg CO2 per kWh)
+CO2_KG_PER_KWH = 0.82
+
+FALLBACK_SAMPLE_CSV = """date,hour,units,note
+2026-12-01,00:00,2.1,Night baseline
+2026-12-01,02:00,2.0,Night baseline
+2026-12-01,08:00,3.5,Morning appliances
+2026-12-01,14:00,2.8,Afternoon load
+2026-12-01,20:00,5.1,Evening peak
+2026-12-02,00:00,2.0,Night baseline
+2026-12-02,02:00,1.9,Night baseline
+2026-12-02,14:00,5.6,Possible iron/AC left running
+2026-12-02,20:00,5.0,Evening peak
+2026-12-03,00:00,2.0,Night baseline
+2026-12-03,02:00,6.0,Night-time anomaly spike
+2026-12-03,03:00,2.1,Night baseline
+2026-12-03,20:00,5.2,Evening peak
+"""
 
 app = Flask(__name__, static_folder=PUBLIC_DIR, static_url_path="")
 
 TIME_SLOTS = (
-    (0, 5, "Night"),
-    (6, 11, "Morning"),
-    (12, 17, "Afternoon"),
-    (18, 23, "Evening"),
+    (0, 5, "Night", "00:00 - 05:59"),
+    (6, 11, "Morning", "06:00 - 11:59"),
+    (12, 17, "Afternoon", "12:00 - 17:59"),
+    (18, 23, "Evening", "18:00 - 23:59"),
 )
 
 
@@ -32,7 +57,7 @@ def parse_hour(hour_value: str) -> int:
 
 def get_time_slot(hour_int: int) -> str:
     """Map an hour (0..23) to a human-readable time-of-day slot."""
-    for start, end, label in TIME_SLOTS:
+    for start, end, label, _ in TIME_SLOTS:
         if start <= hour_int <= end:
             return label
     return "Night"
@@ -90,13 +115,31 @@ def parse_csv_rows(csv_text: str) -> list[dict]:
     return readings
 
 
-def forecast_next_day(daily_totals: list[tuple[str, float]]) -> float:
-    """Estimate next-day consumption using simple linear regression over daily totals."""
+def build_predictor(daily_totals: list[tuple[str, float]], avg_daily: float) -> dict:
+    """Predict next-day, 7-day, and 30-day usage using linear regression over daily totals."""
     n = len(daily_totals)
     if n == 0:
-        return 0.0
+        return {
+            "next_day_kwh": 0.0,
+            "next_7_days_kwh": 0.0,
+            "next_30_days_kwh": 0.0,
+            "daily_slope_kwh": 0.0,
+            "trend_label": "Insufficient data",
+            "forecast_series": [],
+        }
+
     if n == 1:
-        return round(daily_totals[0][1], 2)
+        val = round(daily_totals[0][1], 2)
+        return {
+            "next_day_kwh": val,
+            "next_7_days_kwh": round(val * 7, 1),
+            "next_30_days_kwh": round(val * 30, 1),
+            "daily_slope_kwh": 0.0,
+            "trend_label": "Baseline (single day)",
+            "forecast_series": [
+                {"day": f"Day +{i}", "units": val} for i in range(1, 8)
+            ],
+        }
 
     xs = list(range(n))
     ys = [total for _, total in daily_totals]
@@ -104,49 +147,267 @@ def forecast_next_day(daily_totals: list[tuple[str, float]]) -> float:
     y_mean = statistics.mean(ys)
 
     denom = sum((x - x_mean) ** 2 for x in xs)
-    if denom == 0:
-        return round(y_mean, 2)
-
-    slope = sum((x - x_mean) * (y - y_mean) for x, y in zip(xs, ys)) / denom
+    slope = (
+        sum((x - x_mean) * (y - y_mean) for x, y in zip(xs, ys)) / denom
+        if denom
+        else 0.0
+    )
     intercept = y_mean - slope * x_mean
-    prediction = max(0.0, slope * n + intercept)
-    return round(prediction, 2)
+
+    # Dampen steep short-window slopes slightly for multi-day stability.
+    forecast_series = []
+    for step in range(7):
+        idx = n + step
+        pred = max(avg_daily * 0.5, slope * idx + intercept)
+        forecast_series.append({"day": f"Day +{step + 1}", "units": round(pred, 2)})
+
+    next_day = forecast_series[0]["units"]
+    next_7 = round(sum(item["units"] for item in forecast_series), 1)
+    next_30 = round(avg_daily * 30 + slope * 15, 1)
+    next_30 = max(round(avg_daily * 20, 1), next_30)
+
+    if slope > 1.0:
+        trend_label = f"Rising (+{slope:.2f} kWh/day)"
+    elif slope < -1.0:
+        trend_label = f"Improving ({slope:.2f} kWh/day)"
+    else:
+        trend_label = "Stable trend"
+
+    return {
+        "next_day_kwh": next_day,
+        "next_7_days_kwh": next_7,
+        "next_30_days_kwh": next_30,
+        "daily_slope_kwh": round(slope, 2),
+        "trend_label": trend_label,
+        "forecast_series": forecast_series,
+    }
 
 
-def build_recommendations(
+def diagnose_anomaly(row: dict) -> dict:
+    """AI Energy Detective: classify suspect root cause and severity for a flagged spike."""
+    slot = row["slot"]
+    ratio = row["ratio"]
+    excess = row["excess_units"]
+
+    if ratio >= 2.5:
+        severity = "Critical"
+    elif ratio >= 2.0:
+        severity = "High"
+    else:
+        severity = "Moderate"
+
+    if slot == "Night":
+        suspect = "Unattended Night Heavy Load / Potential Circuit Fault"
+        action = (
+            "Check geyser, AC, pump, or faulty appliance wiring left active overnight."
+        )
+    elif slot == "Morning":
+        suspect = "Simultaneous Morning Heating Peak"
+        action = "Stagger electric geyser, kettle, and iron usage across separate hours."
+    elif slot == "Afternoon":
+        suspect = "High-Draw Daytime Appliance Left Running"
+        action = "Verify air conditioner thermostat, clothes iron, or motor load."
+    else:
+        suspect = "Evening Peak Load Overlap"
+        action = "Defer washing machine or heavy loads past 22:00 to flatten peak demand."
+
+    return {
+        **row,
+        "severity": severity,
+        "suspect": suspect,
+        "detective_action": action,
+        "excess_units": round(excess, 2),
+    }
+
+
+def estimate_appliance_usage(enriched: list[dict], total_units: float) -> list[dict]:
+    """Appliance Usage Intelligence: decompose total energy into load categories."""
+    if total_units <= 0:
+        return []
+
+    night_normals = [r["units"] for r in enriched if r["slot"] == "Night" and r["status"] == "Normal"]
+    standby_rate = min(night_normals) if night_normals else 1.5
+
+    standby_kwh = 0.0
+    heating_kwh = 0.0
+    cooling_kwh = 0.0
+    lighting_kwh = 0.0
+    waste_kwh = 0.0
+
+    for r in enriched:
+        excess = r["excess_units"]
+        waste_kwh += excess
+        normal_part = max(0.0, r["units"] - excess)
+        base = min(normal_part, standby_rate)
+        active = max(0.0, normal_part - base)
+        standby_kwh += base
+
+        if r["slot"] == "Morning":
+            heating_kwh += active * 0.75
+            lighting_kwh += active * 0.25
+        elif r["slot"] == "Afternoon":
+            cooling_kwh += active * 0.80
+            lighting_kwh += active * 0.20
+        elif r["slot"] == "Evening":
+            lighting_kwh += active * 0.50
+            cooling_kwh += active * 0.30
+            heating_kwh += active * 0.20
+        else:
+            cooling_kwh += active * 0.50
+            lighting_kwh += active * 0.50
+
+    categories = [
+        ("Base & Standby Load", standby_kwh, "Fridge, router, idle electronics"),
+        ("Cooling & Daytime Appliances", cooling_kwh, "AC, fans, daytime motor loads"),
+        ("Water Heating & Kitchen", heating_kwh, "Geyser, induction, kettle, iron"),
+        ("Lighting & Evening Media", lighting_kwh, "Lights, TV, computers, chargers"),
+        ("Anomalous Excess / Waste", waste_kwh, "Spikes above normal time-slot baseline"),
+    ]
+
+    result = []
+    for name, kwh, desc in categories:
+        pct = (kwh / total_units) * 100 if total_units > 0 else 0.0
+        result.append(
+            {
+                "category": name,
+                "units": round(kwh, 2),
+                "share_pct": round(pct, 1),
+                "examples": desc,
+            }
+        )
+    return result
+
+
+def compute_efficiency_score(
+    enriched: list[dict],
     anomalies: list[dict],
+    total_units: float,
+    excess_units_total: float,
+) -> dict:
+    """Calculate a transparent 0-100 Energy Efficiency Score with factor penalties."""
+    n = max(1, len(enriched))
+    anomaly_rate = len(anomalies) / n
+    waste_share = (excess_units_total / total_units) if total_units > 0 else 0.0
+
+    night_total = sum(r["units"] for r in enriched if r["slot"] == "Night")
+    night_share = (night_total / total_units) if total_units > 0 else 0.0
+
+    avg_hourly = total_units / n
+    peak_hourly = max((r["units"] for r in enriched), default=0.0)
+    peak_ratio = (peak_hourly / avg_hourly) if avg_hourly > 0 else 1.0
+
+    anomaly_penalty = min(35.0, anomaly_rate * 280.0 + waste_share * 140.0)
+    night_penalty = max(0.0, (night_share - 0.18) * 65.0)
+    peak_penalty = max(0.0, (peak_ratio - 1.5) * 12.0)
+
+    score = int(round(max(15.0, min(100.0, 100.0 - anomaly_penalty - night_penalty - peak_penalty))))
+
+    if score >= 90:
+        grade, status = "A+", "Excellent"
+    elif score >= 80:
+        grade, status = "A", "Good"
+    elif score >= 68:
+        grade, status = "B", "Moderate"
+    elif score >= 55:
+        grade, status = "C", "Needs Attention"
+    else:
+        grade, status = "D", "High Wastage"
+
+    return {
+        "score": score,
+        "grade": grade,
+        "status": status,
+        "factors": [
+            {
+                "label": "Spike & Waste Control",
+                "penalty": round(anomaly_penalty, 1),
+                "detail": f"{len(anomalies)} spike(s) accounting for {waste_share * 100:.1f}% of logged energy",
+            },
+            {
+                "label": "Night Baseline Discipline",
+                "penalty": round(night_penalty, 1),
+                "detail": f"Night hours represent {night_share * 100:.1f}% of total usage",
+            },
+            {
+                "label": "Peak Load Balance",
+                "penalty": round(peak_penalty, 1),
+                "detail": f"Peak-to-average ratio is {peak_ratio:.2f}x",
+            },
+        ],
+    }
+
+
+def build_advisor_actions(
+    detective_items: list[dict],
     peak_hour: str,
     peak_hour_avg: float,
     monthly_waste_cost: float,
+    monthly_bill: float,
     tariff: float,
-) -> list[str]:
-    """Generate practical, data-backed energy saving recommendations."""
-    tips = []
-    if anomalies:
-        top = anomalies[0]
-        tips.append(
-            f"Inspect appliances active around {top['hour']} on {top['date']} "
-            f"({top['units']:.1f} units vs {top['baseline']:.1f} normal {top['slot'].lower()} baseline)."
+    standby_share_pct: float,
+) -> list[dict]:
+    """AI Energy Advisor: ranked action cards with Rs. savings impact."""
+    actions = []
+    if detective_items:
+        top = detective_items[0]
+        actions.append(
+            {
+                "priority": "High",
+                "category": "Anomaly Mitigation",
+                "title": f"Resolve {top['slot']} Spike ({top['date']} {top['hour']})",
+                "description": (
+                    f"Usage hit {top['units']:.1f} kWh vs {top['baseline']:.1f} kWh baseline "
+                    f"({top['ratio']:.1f}x). {top['detective_action']}"
+                ),
+                "estimated_monthly_savings": round(monthly_waste_cost, 0),
+            }
         )
-        tips.append(
-            f"Eliminating the {len(anomalies)} unusual spike(s) detected could save roughly "
-            f"Rs. {monthly_waste_cost:.0f}/month at Rs. {tariff:.2f}/unit."
-        )
-    else:
-        tips.append("No abnormal consumption spikes were detected in this dataset.")
 
-    tips.append(
-        f"Highest average load occurs around {peak_hour} ({peak_hour_avg:.2f} units/hr). "
-        "Shift heavy appliances like washing machines or water heaters outside peak hours if possible."
+    peak_shift_savings = round(monthly_bill * 0.07, 0)
+    actions.append(
+        {
+            "priority": "Medium",
+            "category": "Peak Shifting",
+            "title": f"Flatten Peak Demand Around {peak_hour}",
+            "description": (
+                f"Average draw peaks at {peak_hour_avg:.2f} kWh/hr. Staggering geysers, irons, "
+                "or washing cycles away from this window improves load efficiency."
+            ),
+            "estimated_monthly_savings": peak_shift_savings,
+        }
     )
-    tips.append(
-        "Turn off standby loads (set-top boxes, chargers, desktop monitors) before sleeping to keep night-time baseline steady."
+
+    standby_savings = round(monthly_bill * min(0.10, (standby_share_pct / 100.0) * 0.25), 0)
+    actions.append(
+        {
+            "priority": "Medium",
+            "category": "Standby Power",
+            "title": "Eliminate Overnight Phantom Draw",
+            "description": (
+                f"Base/standby load accounts for ~{standby_share_pct:.1f}% of consumption. "
+                "Use smart power strips for entertainment units and chargers at night."
+            ),
+            "estimated_monthly_savings": standby_savings,
+        }
     )
-    return tips
+
+    actions.append(
+        {
+            "priority": "Low",
+            "category": "Tariff Awareness",
+            "title": f"Track Slab Thresholds at Rs. {tariff:.2f}/kWh",
+            "description": (
+                "Keep monthly units below higher utility tariff slabs by reviewing the "
+                "SmartBill budget tracker weekly."
+            ),
+            "estimated_monthly_savings": round(monthly_bill * 0.03, 0),
+        }
+    )
+    return actions
 
 
-def analyze_readings(readings: list[dict], tariff: float) -> dict:
-    """Compute baselines, anomalies, bill projections, and daily trends."""
+def analyze_readings(readings: list[dict], tariff: float, budget: float) -> dict:
+    """Compute baselines, detective diagnostics, predictions, carbon, budget, and score."""
     slot_groups: dict[str, list[float]] = defaultdict(list)
     hour_groups: dict[str, list[float]] = defaultdict(list)
     daily_map: dict[str, float] = defaultdict(float)
@@ -156,18 +417,17 @@ def analyze_readings(readings: list[dict], tariff: float) -> dict:
         hour_groups[r["hour"]].append(r["units"])
         daily_map[r["date"]] += r["units"]
 
-    # Use median per time-of-day slot so isolated spikes do not inflate their own baseline.
     slot_stats: dict[str, tuple[float, float]] = {}
     for slot, values in slot_groups.items():
         med = statistics.median(values)
         deviations = [abs(v - med) for v in values]
         mad = statistics.median(deviations) if deviations else 0.0
-        # Scaled MAD approximates standard deviation (~1.4826 * MAD); keep a floor to avoid /0.
         robust_std = max(1.4826 * mad, 0.25)
         slot_stats[slot] = (med, robust_std)
 
     enriched = []
     anomalies = []
+    slot_anomalies: dict[str, int] = defaultdict(int)
     excess_units_total = 0.0
 
     for r in readings:
@@ -184,20 +444,23 @@ def analyze_readings(readings: list[dict], tariff: float) -> dict:
         row = {
             "date": r["date"],
             "hour": r["hour"],
+            "hour_int": r["hour_int"],
             "slot": r["slot"],
             "units": round(r["units"], 2),
             "baseline": round(baseline, 2),
             "ratio": round(ratio, 2),
             "z_score": round(z_score, 2),
+            "excess_units": round(excess, 2),
             "status": "Anomaly" if is_anomaly else "Normal",
             "note": r["note"],
         }
         enriched.append(row)
         if is_anomaly:
             anomalies.append(row)
+            slot_anomalies[r["slot"]] += 1
 
-    # Sort anomalies by highest multiplier so the primary alert highlights the worst spike.
     anomalies.sort(key=lambda item: (item["ratio"], item["units"]), reverse=True)
+    detective_items = [diagnose_anomaly(a) for a in anomalies]
 
     total_units = round(sum(r["units"] for r in readings), 2)
     daily_totals = sorted(
@@ -217,11 +480,64 @@ def analyze_readings(readings: list[dict], tariff: float) -> dict:
         key=lambda item: item[0],
     )
     peak_hour, peak_hour_avg = max(hourly_averages, key=lambda item: item[1])
-    next_day_forecast = forecast_next_day(daily_totals)
+
+    predictor = build_predictor(daily_totals, avg_daily_units)
+    appliances = estimate_appliance_usage(enriched, total_units)
+    efficiency = compute_efficiency_score(
+        enriched, anomalies, total_units, excess_units_total
+    )
+
+    # Carbon Footprint (kg CO2)
+    logged_co2_kg = round(total_units * CO2_KG_PER_KWH, 2)
+    monthly_co2_kg = round(projected_monthly_units * CO2_KG_PER_KWH, 1)
+    avoidable_monthly_co2_kg = round(avg_daily_waste * 30 * CO2_KG_PER_KWH, 1)
+    # Mature tree absorbs ~21 kg CO2/year (~1.75 kg/month)
+    trees_needed_monthly = round(monthly_co2_kg / 1.75, 1)
+
+    # SmartBill & Budget Tracker
+    budget_used_pct = round((estimated_monthly_bill / budget) * 100, 1) if budget > 0 else 0.0
+    budget_variance = round(budget - estimated_monthly_bill, 2)
+    safe_daily_kwh = round((budget / 30.0) / tariff, 2) if tariff > 0 else 0.0
+
+    # Heatmap matrix grouped by date
+    heatmap_dates = [d for d, _ in daily_totals]
+    heatmap_lookup = {(r["date"], r["hour_int"]): r for r in enriched}
+    heatmap_rows = []
+    for d in heatmap_dates:
+        cells = []
+        for hr in range(24):
+            item = heatmap_lookup.get((d, hr))
+            cells.append(
+                {
+                    "hour": f"{hr:02d}:00",
+                    "units": item["units"] if item else None,
+                    "status": item["status"] if item else "Missing",
+                    "ratio": item["ratio"] if item else 0,
+                }
+            )
+        heatmap_rows.append({"date": d, "cells": cells})
+
+    slot_summary = []
+    for _, _, slot_name, window in TIME_SLOTS:
+        vals = slot_groups.get(slot_name, [])
+        if vals:
+            baseline_val = slot_stats[slot_name][0]
+            slot_summary.append(
+                {
+                    "slot": slot_name,
+                    "window": window,
+                    "count": len(vals),
+                    "total_units": round(sum(vals), 2),
+                    "avg_units": round(statistics.mean(vals), 2),
+                    "baseline": round(baseline_val, 2),
+                    "max_units": round(max(vals), 2),
+                    "anomaly_count": slot_anomalies.get(slot_name, 0),
+                }
+            )
 
     primary_alert = None
-    if anomalies:
-        top = anomalies[0]
+    if detective_items:
+        top = detective_items[0]
         primary_alert = {
             "date": top["date"],
             "hour": top["hour"],
@@ -229,14 +545,22 @@ def analyze_readings(readings: list[dict], tariff: float) -> dict:
             "units": top["units"],
             "baseline": top["baseline"],
             "ratio": top["ratio"],
+            "suspect": top["suspect"],
             "message": (
                 "Possible explanation: Unusual appliance usage or a potential electrical fault. "
                 "Further inspection is required."
             ),
         }
 
-    recommendations = build_recommendations(
-        anomalies, peak_hour, peak_hour_avg, estimated_monthly_waste_cost, tariff
+    standby_share = appliances[0]["share_pct"] if appliances else 25.0
+    advisor_actions = build_advisor_actions(
+        detective_items,
+        peak_hour,
+        peak_hour_avg,
+        estimated_monthly_waste_cost,
+        estimated_monthly_bill,
+        tariff,
+        standby_share,
     )
 
     return {
@@ -245,27 +569,55 @@ def analyze_readings(readings: list[dict], tariff: float) -> dict:
             "days_analyzed": num_days,
             "total_units": total_units,
             "avg_daily_units": avg_daily_units,
-            "next_day_forecast": next_day_forecast,
+            "next_day_forecast": predictor["next_day_kwh"],
             "projected_monthly_units": projected_monthly_units,
             "tariff_per_unit": round(tariff, 2),
             "estimated_monthly_bill": estimated_monthly_bill,
             "anomaly_count": len(anomalies),
+            "excess_units_total": round(excess_units_total, 2),
             "estimated_monthly_waste_cost": estimated_monthly_waste_cost,
             "peak_hour": peak_hour,
             "peak_hour_avg": peak_hour_avg,
         },
         "primary_alert": primary_alert,
+        "detective": detective_items,
+        "predictor": predictor,
+        "advisor": advisor_actions,
+        "appliances": appliances,
+        "efficiency": efficiency,
+        "carbon": {
+            "emission_factor": CO2_KG_PER_KWH,
+            "logged_co2_kg": logged_co2_kg,
+            "monthly_co2_kg": monthly_co2_kg,
+            "avoidable_monthly_co2_kg": avoidable_monthly_co2_kg,
+            "trees_needed_monthly": trees_needed_monthly,
+        },
+        "budget": {
+            "monthly_budget": round(budget, 2),
+            "estimated_bill": estimated_monthly_bill,
+            "used_pct": budget_used_pct,
+            "variance": budget_variance,
+            "on_track": estimated_monthly_bill <= budget,
+            "safe_daily_kwh": safe_daily_kwh,
+        },
+        "heatmap": {
+            "max_units": max((r["units"] for r in enriched), default=1.0),
+            "rows": heatmap_rows,
+        },
+        "slot_summary": slot_summary,
         "daily_totals": [{"date": d, "units": u} for d, u in daily_totals],
         "hourly_averages": [{"hour": h, "units": u} for h, u in hourly_averages],
-        "recommendations": recommendations,
+        "recommendations": [a["title"] + ": " + a["description"] for a in advisor_actions],
         "readings": enriched,
     }
 
 
 def load_sample_csv() -> str:
-    """Read the repository sample CSV file."""
-    with open(SAMPLE_CSV_PATH, "r", encoding="utf-8") as f:
-        return f.read()
+    """Read the sample CSV bundled inside api/ or data/, with an inline fallback."""
+    for path in SAMPLE_CSV_CANDIDATES:
+        if path.is_file():
+            return path.read_text(encoding="utf-8")
+    return FALLBACK_SAMPLE_CSV
 
 
 @app.route("/")
@@ -291,20 +643,31 @@ def download_sample_csv():
     )
 
 
+@app.route("/api/index", methods=["GET", "POST"])
 @app.route("/api/analyze", methods=["GET", "POST"])
 def analyze():
     """Analyze either uploaded CSV data or the default sample dataset."""
+    endpoint = request.args.get("endpoint")
+    if endpoint == "sample-csv":
+        return download_sample_csv()
+    if endpoint == "health":
+        return health_check()
+
     try:
-        tariff_raw = (
-            request.form.get("tariff")
-            or request.args.get("tariff")
-            or "7.5"
-        )
+        tariff_raw = request.form.get("tariff") or request.args.get("tariff") or "7.5"
         tariff = float(tariff_raw)
         if tariff <= 0 or tariff > 100:
             return jsonify({"error": "Tariff rate must be between 0.01 and 100."}), 400
     except ValueError:
         return jsonify({"error": "Invalid tariff rate provided."}), 400
+
+    try:
+        budget_raw = request.form.get("budget") or request.args.get("budget") or "15000"
+        budget = float(budget_raw)
+        if budget <= 0:
+            return jsonify({"error": "Monthly budget must be greater than 0."}), 400
+    except ValueError:
+        return jsonify({"error": "Invalid monthly budget provided."}), 400
 
     csv_text = None
     if request.method == "POST":
@@ -325,7 +688,7 @@ def analyze():
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
-    result = analyze_readings(readings, tariff)
+    result = analyze_readings(readings, tariff, budget)
     return jsonify(result)
 
 
