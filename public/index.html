@@ -95,7 +95,7 @@
         </div>
         <div class="topbar-right">
           <span id="dataset-pill" class="dataset-pill">Dataset: sample_usage.csv</span>
-          <a href="/api/index?endpoint=sample-csv" class="btn btn-outline btn-sm">Download Sample CSV</a>
+          <a id="download-csv-link" href="/api/sample_csv" class="btn btn-outline btn-sm">Download Sample CSV</a>
         </div>
       </header>
 
@@ -109,8 +109,17 @@
             </div>
           </div>
           <form id="analyze-form" class="controls-form" action="/api/analyze" method="POST" aria-labelledby="controls-heading">
+            <div class="field field-compact">
+              <label for="scenario-select">Demo Dataset</label>
+              <select id="scenario-select" name="scenario">
+                <option value="night_spike">3-Day Night Spike (Default)</option>
+                <option value="heavy_week">5-Day Heavy Load &amp; Faults</option>
+                <option value="efficient_home">3-Day Efficient Home</option>
+              </select>
+            </div>
+
             <div class="field">
-              <label for="csv-file">Meter Consumption CSV</label>
+              <label for="csv-file">Or Upload Custom CSV</label>
               <input type="file" id="csv-file" name="file" accept=".csv,text/csv" aria-describedby="csv-help">
               <span id="csv-help" class="hint">Headers: <code>date</code>, <code>hour</code>, <code>units</code> (optional: <code>note</code>)</span>
             </div>

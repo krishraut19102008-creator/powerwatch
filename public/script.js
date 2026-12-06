@@ -23,12 +23,14 @@ const engineMeta = document.getElementById("engine-meta");
 const datasetPill = document.getElementById("dataset-pill");
 
 const form = document.getElementById("analyze-form");
+const scenarioSelect = document.getElementById("scenario-select");
 const fileInput = document.getElementById("csv-file");
 const tariffInput = document.getElementById("tariff-input");
 const budgetInput = document.getElementById("budget-input");
 const submitBtn = document.getElementById("submit-btn");
 const sampleBtn = document.getElementById("sample-btn");
 const statusMsg = document.getElementById("status-msg");
+const downloadCsvLink = document.getElementById("download-csv-link");
 
 const alertSection = document.getElementById("alert-section");
 const alertTimestamp = document.getElementById("alert-timestamp");
@@ -115,6 +117,15 @@ function setApiState(state, label, meta) {
   if (meta) engineMeta.textContent = meta;
 }
 
+function resizeAllCharts() {
+  for (const ch of [timelineChart, forecastChart, applianceChart, hourlyProfileChart, dailyChart]) {
+    if (ch) {
+      ch.resize();
+      ch.update("none");
+    }
+  }
+}
+
 function switchView(viewName) {
   for (const btn of navItems) {
     const active = btn.dataset.view === viewName;
@@ -132,6 +143,8 @@ function switchView(viewName) {
     sidebar.classList.remove("is-open");
     mobileNavBtn.setAttribute("aria-expanded", "false");
   }
+
+  requestAnimationFrame(resizeAllCharts);
 }
 
 function renderAlert(alert) {
@@ -676,16 +689,21 @@ async function runAnalysis(useSampleOnly = false) {
   try {
     const tariffVal = tariffInput.value || "7.5";
     const budgetVal = budgetInput.value || "15000";
+    const scenarioVal = scenarioSelect.value || "night_spike";
+    if (downloadCsvLink) {
+      downloadCsvLink.href = `/api/sample_csv?scenario=${encodeURIComponent(scenarioVal)}`;
+    }
     let response;
 
     if (useSampleOnly || !fileInput.files.length) {
-      const q = `tariff=${encodeURIComponent(tariffVal)}&budget=${encodeURIComponent(budgetVal)}`;
-      response = await fetch(`/api/analyze?${q}`);
+      const q = `tariff=${encodeURIComponent(tariffVal)}&budget=${encodeURIComponent(budgetVal)}&scenario=${encodeURIComponent(scenarioVal)}`;
+      response = await fetch(`/api/analyze?${q}`, { cache: "no-store" });
     } else {
       const formData = new FormData();
       formData.append("file", fileInput.files[0]);
       formData.append("tariff", tariffVal);
       formData.append("budget", budgetVal);
+      formData.append("scenario", scenarioVal);
       response = await fetch("/api/analyze", {
         method: "POST",
         body: formData,
@@ -716,7 +734,7 @@ async function runAnalysis(useSampleOnly = false) {
     const sourceLabel =
       !useSampleOnly && fileInput.files.length
         ? fileInput.files[0].name
-        : "sample_usage.csv";
+        : scenarioSelect.options[scenarioSelect.selectedIndex].text;
     datasetPill.textContent = `Dataset: ${sourceLabel}`;
     setApiState(
       "status-ok",
@@ -734,8 +752,10 @@ async function runAnalysis(useSampleOnly = false) {
     renderReadingsTable(payload.readings);
     renderCharts(payload);
     updateSimulator();
+    requestAnimationFrame(resizeAllCharts);
 
-    setStatus(`Analysis complete: ${payload.summary.total_readings} readings processed from ${sourceLabel}.`);
+    const nowStr = new Date().toLocaleTimeString();
+    setStatus(`Analysis updated (${nowStr}): ${payload.summary.total_readings} readings processed from ${sourceLabel}.`);
   } catch (err) {
     setApiState("status-err", "API Unreachable", "Run python3 api/index.py locally");
     setStatus("Could not reach the Python analysis API. Ensure Flask is running or deployed.", true);

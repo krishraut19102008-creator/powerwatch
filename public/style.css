@@ -376,6 +376,7 @@ body {
 
 .field input[type="file"],
 .field input[type="number"],
+.field select,
 .inline-field select {
   font: inherit;
   font-size: max(0.95rem, 1em);
