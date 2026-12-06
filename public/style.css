@@ -1567,7 +1567,93 @@ a:focus-visible,
   border-inline-start-color: var(--danger);
 }
 
+/* Live Power Flow Strip */
+.power-flow-grid {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.flow-node {
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.flow-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.flow-val {
+  font-family: var(--font-metric);
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.flow-sub {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.flow-arrow {
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--primary);
+  text-align: center;
+}
+
+/* Challenges */
+.challenges-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.challenge-item {
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.8rem 0.95rem;
+}
+
+.challenge-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-end: 0.45rem;
+  font-size: 0.85rem;
+}
+
+.challenge-meta {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin: 0.35rem 0 0;
+}
+
+.iot-pre {
+  margin-block-start: 0.9rem;
+  font-size: 0.8rem;
+}
+
 @media (max-width: 960px) {
+  .power-flow-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .flow-arrow {
+    display: none;
+  }
   .toast-container {
     inset-block-end: 4.5rem;
     inset-inline: 1rem;

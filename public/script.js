@@ -68,6 +68,32 @@ const themeIconMoon = document.getElementById("theme-icon-moon");
 const themeToggleLabel = document.getElementById("theme-toggle-label");
 
 const applianceBarsOverview = document.getElementById("appliance-bars-overview");
+const fingerprintListOverview = document.getElementById("fingerprint-list-overview");
+const telemetryTimestampSub = document.getElementById("telemetry-timestamp-sub");
+const livePulseBtn = document.getElementById("live-pulse-btn");
+const jumpHeatmapBtn = document.getElementById("jump-heatmap-btn");
+const flowCurrentKw = document.getElementById("flow-current-kw");
+const flowPeakKwh = document.getElementById("flow-peak-kwh");
+const flowPeakAt = document.getElementById("flow-peak-at");
+const flowDailySpend = document.getElementById("flow-daily-spend");
+const flowPeriodDelta = document.getElementById("flow-period-delta");
+const challengesSub = document.getElementById("challenges-sub");
+const challengesBadge = document.getElementById("challenges-badge");
+const challengesList = document.getElementById("challenges-list");
+const ovQaForm = document.getElementById("ov-qa-form");
+const ovQaInput = document.getElementById("ov-qa-input");
+const ovQaAnswerBox = document.getElementById("ov-qa-answer-box");
+const ovQaChips = Array.from(document.querySelectorAll(".ov-qa-chip"));
+const iotForm = document.getElementById("iot-form");
+const iotDevice = document.getElementById("iot-device");
+const iotVoltage = document.getElementById("iot-voltage");
+const iotCurrent = document.getElementById("iot-current");
+const iotPf = document.getElementById("iot-pf");
+const iotHour = document.getElementById("iot-hour");
+const iotSendBtn = document.getElementById("iot-send-btn");
+const iotResponseBox = document.getElementById("iot-response-box");
+let livePulseTimer = null;
+
 const ovBudgetUsedLabel = document.getElementById("ov-budget-used-label");
 const ovBudgetStatusPill = document.getElementById("ov-budget-status-pill");
 const ovBudgetBar = document.getElementById("ov-budget-bar");
@@ -351,6 +377,27 @@ function renderOverview(data) {
     latestMeterPill.textContent = `Latest: ${s.latest_reading_at} • Peak ${s.peak_reading_units.toFixed(1)} kWh`;
   }
 
+  if (telemetryTimestampSub) {
+    telemetryTimestampSub.textContent = `Last meter update: ${s.latest_reading_at || "--"} • Model: ${s.model_name || "Isolation Forest"}`;
+  }
+  if (flowCurrentKw) {
+    flowCurrentKw.textContent = `${Number(s.current_load_kw || 0).toFixed(2)} kW`;
+  }
+  if (flowPeakKwh) {
+    flowPeakKwh.textContent = `${Number(s.peak_reading_units || 0).toFixed(2)} kWh`;
+  }
+  if (flowPeakAt) {
+    flowPeakAt.textContent = `At ${s.peak_reading_at || "--"}`;
+  }
+  if (flowDailySpend) {
+    flowDailySpend.textContent = `Rs. ${Number(s.daily_spend_rs || 0).toFixed(0)}/day`;
+  }
+  if (flowPeriodDelta && data.challenges) {
+    const dPct = data.challenges.period_delta_pct;
+    const sign = dPct > 0 ? "+" : "";
+    flowPeriodDelta.textContent = `Early vs Recent: ${sign}${dPct}%`;
+  }
+
   kpiScore.textContent = `${eff.score}/100`;
   kpiScoreMeta.textContent = `Grade ${eff.grade} (${eff.status})`;
 
@@ -425,6 +472,63 @@ function renderOverview(data) {
     const li = document.createElement("li");
     li.textContent = `[${action.priority}] ${action.title} — save ~Rs. ${action.estimated_monthly_savings}/mo`;
     recommendationsList.appendChild(li);
+  }
+
+  // Appliance Fingerprinting list
+  if (fingerprintListOverview) {
+    fingerprintListOverview.innerHTML = "";
+    const fps = data.fingerprints || [];
+    if (fps.length === 0) {
+      const li = document.createElement("li");
+      li.textContent = "No abnormal appliance signatures detected in this dataset.";
+      fingerprintListOverview.appendChild(li);
+    } else {
+      for (const fp of fps.slice(0, 3)) {
+        const li = document.createElement("li");
+        li.textContent = `[${fp.timestamp}] ${fp.signature} — ${fp.observed_kwh.toFixed(1)} kWh (${fp.ratio.toFixed(1)}x baseline, ${fp.confidence_pct}% conf.)`;
+        fingerprintListOverview.appendChild(li);
+      }
+    }
+  }
+
+  // Energy Saving Challenges & Period Comparison
+  if (challengesList && data.challenges) {
+    const ch = data.challenges;
+    if (challengesBadge) {
+      challengesBadge.textContent = `${ch.targets_met} / ${ch.targets_total} Met`;
+      challengesBadge.className = `badge ${ch.targets_met === ch.targets_total ? "badge-normal" : ch.targets_met > 0 ? "badge-medium" : "badge-anomaly"}`;
+    }
+    if (challengesSub) {
+      challengesSub.textContent = `Early avg: ${ch.early_period_avg} kWh/d vs Recent: ${ch.recent_period_avg} kWh/d (${ch.potential_kwh_saved} kWh avoidable waste)`;
+    }
+    challengesList.innerHTML = "";
+    for (const t of ch.targets) {
+      const item = document.createElement("div");
+      item.className = "challenge-item";
+
+      const head = document.createElement("div");
+      head.className = "challenge-head";
+      const title = document.createElement("strong");
+      title.textContent = t.title;
+      const badge = document.createElement("span");
+      badge.className = `badge ${t.passed ? "badge-normal" : "badge-anomaly"}`;
+      badge.textContent = t.passed ? "PASSED" : "NEEDS ACTION";
+      head.append(title, badge);
+
+      const track = document.createElement("div");
+      track.className = "progress-track";
+      const fill = document.createElement("div");
+      fill.className = `progress-fill${t.passed ? "" : " over-budget"}`;
+      fill.style.width = `${Math.min(100, t.progress_pct)}%`;
+      track.appendChild(fill);
+
+      const meta = document.createElement("p");
+      meta.className = "challenge-meta";
+      meta.textContent = `Current: ${t.current} | Target: ${t.target} (${t.progress_pct}%)`;
+
+      item.append(head, track, meta);
+      challengesList.appendChild(item);
+    }
   }
 }
 
@@ -1307,6 +1411,10 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
     if (qaAnswerBox && qaInput && qaInput.value.trim()) {
       qaAnswerBox.textContent = answerDataQuestion(qaInput.value.trim());
     }
+    if (ovQaAnswerBox) {
+      const q = (ovQaInput && ovQaInput.value.trim()) || "Why is my electricity bill high?";
+      ovQaAnswerBox.textContent = answerDataQuestion(q);
+    }
     requestAnimationFrame(resizeAllCharts);
 
     const nowStr = new Date().toLocaleTimeString();
@@ -1721,6 +1829,79 @@ if (qaForm) {
     const q = (qaInput ? qaInput.value : "").trim();
     if (!q) return;
     if (qaAnswerBox) qaAnswerBox.textContent = answerDataQuestion(q);
+  });
+}
+
+for (const chip of ovQaChips) {
+  chip.addEventListener("click", () => {
+    const q = chip.dataset.qa || chip.textContent;
+    if (ovQaInput) ovQaInput.value = q;
+    if (ovQaAnswerBox) ovQaAnswerBox.textContent = answerDataQuestion(q);
+  });
+}
+
+if (ovQaForm) {
+  ovQaForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = (ovQaInput ? ovQaInput.value : "").trim();
+    if (!q) return;
+    if (ovQaAnswerBox) ovQaAnswerBox.textContent = answerDataQuestion(q);
+  });
+}
+
+if (jumpHeatmapBtn) {
+  jumpHeatmapBtn.addEventListener("click", () => switchView("analytics"));
+}
+
+if (livePulseBtn) {
+  livePulseBtn.addEventListener("click", () => {
+    if (livePulseTimer) {
+      clearInterval(livePulseTimer);
+      livePulseTimer = null;
+      livePulseBtn.textContent = "Start Live Pulse (5s)";
+      livePulseBtn.setAttribute("aria-pressed", "false");
+      showToast("Live meter pulse paused.");
+    } else {
+      runAnalysis(true, true);
+      livePulseTimer = setInterval(() => runAnalysis(true, true), 5000);
+      livePulseBtn.textContent = "Stop Live Pulse";
+      livePulseBtn.setAttribute("aria-pressed", "true");
+      showToast("Live meter simulation pulse started (every 5s).");
+    }
+  });
+}
+
+if (iotForm) {
+  iotForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (iotSendBtn) iotSendBtn.disabled = true;
+    try {
+      const resp = await fetch("/api/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          device_id: iotDevice ? iotDevice.value : "ESP32-MTR-01",
+          voltage_v: Number(iotVoltage ? iotVoltage.value : 230),
+          current_a: Number(iotCurrent ? iotCurrent.value : 27.5),
+          power_factor: Number(iotPf ? iotPf.value : 0.95),
+          hour_int: Number(iotHour ? iotHour.value : 2),
+          tariff: Number(tariffInput ? tariffInput.value : 7.5),
+        }),
+      });
+      const data = await resp.json();
+      if (iotResponseBox) {
+        iotResponseBox.textContent = JSON.stringify(data, null, 2);
+      }
+      if (resp.ok) {
+        showToast(`ESP32 packet evaluated: ${data.power_kw} kW (${data.status})`);
+      } else {
+        showToast(data.error || "IoT ingestion failed.", true);
+      }
+    } catch {
+      showToast("Failed to reach /api/ingest endpoint.", true);
+    } finally {
+      if (iotSendBtn) iotSendBtn.disabled = false;
+    }
   });
 }
 

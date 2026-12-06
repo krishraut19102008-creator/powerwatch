@@ -276,6 +276,45 @@
             <p id="kpi-carbon-meta" class="visually-hidden"></p>
           </section>
 
+          <!-- Live Meter Telemetry & Power Flow Strip -->
+          <section class="card telemetry-strip" aria-labelledby="telemetry-heading">
+            <div class="card-head telemetry-head">
+              <div>
+                <h2 id="telemetry-heading" class="card-title">Live Meter Status &amp; Power Flow</h2>
+                <p id="telemetry-timestamp-sub" class="card-subtitle">Last meter reading: --</p>
+              </div>
+              <div class="alert-toolbar-btns">
+                <button type="button" id="live-pulse-btn" class="btn btn-outline btn-sm" aria-pressed="false">Start Live Pulse (5s)</button>
+                <button type="button" id="jump-heatmap-btn" class="btn btn-outline btn-sm">Open 24h Heatmap &rarr;</button>
+              </div>
+            </div>
+            <div class="power-flow-grid">
+              <div class="flow-node">
+                <span class="flow-label">Grid Supply</span>
+                <strong class="flow-val">230 V AC</strong>
+                <span class="flow-sub">50 Hz Single-Phase</span>
+              </div>
+              <div class="flow-arrow" aria-hidden="true"><span>&rarr;</span></div>
+              <div class="flow-node">
+                <span class="flow-label">Current Load</span>
+                <strong id="flow-current-kw" class="flow-val">-- kW</strong>
+                <span class="flow-sub">Latest logged interval</span>
+              </div>
+              <div class="flow-arrow" aria-hidden="true"><span>&rarr;</span></div>
+              <div class="flow-node">
+                <span class="flow-label">Peak Demand</span>
+                <strong id="flow-peak-kwh" class="flow-val">-- kWh</strong>
+                <span id="flow-peak-at" class="flow-sub">--</span>
+              </div>
+              <div class="flow-arrow" aria-hidden="true"><span>&rarr;</span></div>
+              <div class="flow-node">
+                <span class="flow-label">Daily Avg Spend</span>
+                <strong id="flow-daily-spend" class="flow-val">Rs. --</strong>
+                <span id="flow-period-delta" class="flow-sub">Period trend: --</span>
+              </div>
+            </div>
+          </section>
+
           <!-- Main Charts & Heatmap Preview -->
           <section class="charts-grid" aria-label="Overview Analytics">
             <article class="card chart-card chart-span-2">
@@ -317,11 +356,16 @@
             <article class="card chart-card">
               <div class="card-head">
                 <div>
-                  <h2 class="card-title">Appliance Usage Intelligence</h2>
-                  <p class="card-subtitle">Estimated load distribution by appliance category.</p>
+                  <h2 class="card-title">Appliance Usage &amp; Fingerprinting</h2>
+                  <p class="card-subtitle">Estimated load share and likely appliance signatures for detected spikes.</p>
                 </div>
               </div>
               <div id="appliance-bars-overview" class="appliance-list"></div>
+              <hr class="divider">
+              <h3 class="mini-heading">Suspected Spike Signatures (Appliance Fingerprinting)</h3>
+              <ul id="fingerprint-list-overview" class="insights-list">
+                <li>Analyzing appliance load patterns...</li>
+              </ul>
             </article>
 
             <article class="card chart-card">
@@ -346,6 +390,37 @@
                   <li>Loading recommendations...</li>
                 </ul>
               </div>
+            </article>
+
+            <article class="card chart-card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Energy Saving Challenges &amp; Targets</h2>
+                  <p id="challenges-sub" class="card-subtitle">Track period comparison and weekly energy discipline.</p>
+                </div>
+                <span id="challenges-badge" class="badge badge-normal">0 / 3 Met</span>
+              </div>
+              <div id="challenges-list" class="challenges-list"></div>
+            </article>
+
+            <article class="card chart-card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Ask PowerWatch Data</h2>
+                  <p class="card-subtitle">Get instant answers directly from the analyzed meter dataset.</p>
+                </div>
+              </div>
+              <div class="qa-chips" role="group" aria-label="Quick overview questions">
+                <button type="button" class="filter-pill ov-qa-chip" data-qa="Why is my electricity bill high?">Why is my bill high?</button>
+                <button type="button" class="filter-pill ov-qa-chip" data-qa="Which day had maximum consumption?">Max usage day?</button>
+                <button type="button" class="filter-pill ov-qa-chip" data-qa="What caused the latest anomaly?">Latest anomaly?</button>
+                <button type="button" class="filter-pill ov-qa-chip" data-qa="How much electricity and money can I save?">Potential savings?</button>
+              </div>
+              <form id="ov-qa-form" class="qa-form">
+                <input type="text" id="ov-qa-input" placeholder="Ask about your bill, peak day, anomalies, or savings..." aria-label="Ask PowerWatch data from Overview">
+                <button type="submit" class="btn btn-primary btn-sm">Ask</button>
+              </form>
+              <div id="ov-qa-answer-box" class="qa-answer-box">Click a question above or ask anything about the current meter readings.</div>
             </article>
           </section>
         </div>
@@ -724,6 +799,43 @@
                 </div>
               </div>
             </div>
+          </section>
+
+          <section class="card" aria-labelledby="iot-heading">
+            <div class="card-head">
+              <div>
+                <h2 id="iot-heading" class="card-title">IoT Smart Meter Integration (ESP32 / MQTT Telemetry Tester)</h2>
+                <p class="card-subtitle">Send a simulated ESP32 voltage &amp; current reading to the Python <code>/api/ingest</code> endpoint to verify real-time load and anomaly detection.</p>
+              </div>
+              <span class="dataset-pill">Endpoint: POST /api/ingest</span>
+            </div>
+
+            <form id="iot-form" class="controls-form">
+              <div class="field field-compact">
+                <label for="iot-device">Device ID</label>
+                <input type="text" id="iot-device" value="ESP32-MTR-01" required>
+              </div>
+              <div class="field field-compact">
+                <label for="iot-voltage">Voltage (V)</label>
+                <input type="number" id="iot-voltage" value="230" min="100" max="280" step="1" required>
+              </div>
+              <div class="field field-compact">
+                <label for="iot-current">Current (A)</label>
+                <input type="number" id="iot-current" value="27.5" min="0.1" max="100" step="0.1" required>
+              </div>
+              <div class="field field-compact">
+                <label for="iot-pf">Power Factor</label>
+                <input type="number" id="iot-pf" value="0.95" min="0.5" max="1.0" step="0.01" required>
+              </div>
+              <div class="field field-compact">
+                <label for="iot-hour">Hour (0-23)</label>
+                <input type="number" id="iot-hour" value="2" min="0" max="23" step="1" required>
+              </div>
+              <div class="form-actions">
+                <button type="submit" id="iot-send-btn" class="btn btn-primary">Send ESP32 Packet</button>
+              </div>
+            </form>
+            <pre id="iot-response-box" class="report-pre iot-pre">Click "Send ESP32 Packet" to test live smart-meter ingestion via /api/ingest.</pre>
           </section>
         </div>
 

@@ -385,6 +385,103 @@ def diagnose_anomaly(row: dict) -> dict:
     }
 
 
+def fingerprint_appliances(detective_items: list[dict]) -> list[dict]:
+    """Infer likely household appliance signatures behind unusual consumption spikes."""
+    fingerprints = []
+    for item in detective_items:
+        slot = item["slot"]
+        units = item["units"]
+        if slot == "Night":
+            if units >= 5.0:
+                signature = "Water Geyser (2.0 kW) + AC (1.5 kW) or Circuit Fault"
+            else:
+                signature = "Overnight AC / Submersible Pump Left Running"
+        elif slot == "Morning":
+            signature = "Water Geyser (2.0 kW) + Kitchen Kettle / Induction"
+        elif slot == "Afternoon":
+            signature = "Air Conditioner (1.5 kW) + Clothes Iron (1.2 kW)"
+        else:
+            signature = "Evening Peak Overlap (AC + Washing Machine + Lighting)"
+
+        fingerprints.append(
+            {
+                "timestamp": f"{item['date']} {item['hour']}",
+                "slot": slot,
+                "signature": signature,
+                "observed_kwh": item["units"],
+                "baseline_kwh": item["baseline"],
+                "excess_kwh": item["excess_units"],
+                "ratio": item["ratio"],
+                "confidence_pct": item["confidence_pct"],
+            }
+        )
+    return fingerprints
+
+
+def build_challenges(
+    daily_totals: list[tuple[str, float]],
+    enriched: list[dict],
+    detective_items: list[dict],
+    avg_daily_units: float,
+    safe_daily_kwh: float,
+    excess_units_total: float,
+    tariff: float,
+) -> dict:
+    """Compute weekly/period comparison and measurable energy-saving challenge targets."""
+    if len(daily_totals) >= 2:
+        mid = len(daily_totals) // 2
+        early_avg = statistics.mean(v for _, v in daily_totals[:mid])
+        recent_avg = statistics.mean(v for _, v in daily_totals[mid:])
+        period_delta_pct = round(((recent_avg - early_avg) / early_avg) * 100, 1) if early_avg > 0 else 0.0
+    else:
+        early_avg = avg_daily_units
+        recent_avg = avg_daily_units
+        period_delta_pct = 0.0
+
+    night_vals = [r["units"] for r in enriched if r["slot"] == "Night"]
+    night_avg = round(statistics.mean(night_vals), 2) if night_vals else 0.0
+    critical_spikes = sum(1 for d in detective_items if d["severity"] == "Critical")
+
+    targets = [
+        {
+            "id": "night-control",
+            "title": "Night Baseline Discipline (<= 2.5 kWh avg)",
+            "current": f"{night_avg:.2f} kWh/hr",
+            "target": "<= 2.50 kWh/hr",
+            "progress_pct": int(round(max(10.0, min(100.0, (2.5 / max(0.5, night_avg)) * 100)))),
+            "passed": night_avg <= 2.5,
+        },
+        {
+            "id": "zero-critical",
+            "title": "Zero Critical Fault Spikes (>= 2.5x)",
+            "current": f"{critical_spikes} critical",
+            "target": "0 spikes",
+            "progress_pct": 100 if critical_spikes == 0 else max(15, 100 - critical_spikes * 40),
+            "passed": critical_spikes == 0,
+        },
+        {
+            "id": "daily-budget-cap",
+            "title": "Stay Within Safe Daily Budget Target",
+            "current": f"{avg_daily_units:.1f} kWh/day",
+            "target": f"<= {safe_daily_kwh:.1f} kWh/day",
+            "progress_pct": int(round(max(10.0, min(100.0, (safe_daily_kwh / max(0.5, avg_daily_units)) * 100)))) if safe_daily_kwh > 0 else 0,
+            "passed": safe_daily_kwh > 0 and avg_daily_units <= safe_daily_kwh,
+        },
+    ]
+
+    targets_met = sum(1 for t in targets if t["passed"])
+    return {
+        "early_period_avg": round(early_avg, 2),
+        "recent_period_avg": round(recent_avg, 2),
+        "period_delta_pct": period_delta_pct,
+        "potential_kwh_saved": round(excess_units_total, 2),
+        "potential_rs_saved": round(excess_units_total * tariff, 2),
+        "targets_met": targets_met,
+        "targets_total": len(targets),
+        "targets": targets,
+    }
+
+
 def estimate_appliance_usage(enriched: list[dict], total_units: float) -> list[dict]:
     """Appliance Usage Intelligence: decompose total energy into load categories."""
     if total_units <= 0:
@@ -682,6 +779,7 @@ def analyze_readings(
     predictor = build_predictor(daily_totals, avg_daily_units)
     appliances = estimate_appliance_usage(enriched, total_units)
     efficiency = compute_efficiency_score(enriched, anomalies, total_units, excess_units_total)
+    fingerprints = fingerprint_appliances(detective_items)
 
     logged_co2_kg = round(total_units * emission_factor, 2)
     monthly_co2_kg = round(projected_monthly_units * emission_factor, 1)
@@ -691,6 +789,15 @@ def analyze_readings(
     budget_used_pct = round((estimated_monthly_bill / budget) * 100, 1) if budget > 0 else 0.0
     budget_variance = round(budget - estimated_monthly_bill, 2)
     safe_daily_kwh = round((budget / 30.0) / tariff, 2) if tariff > 0 else 0.0
+    challenges = build_challenges(
+        daily_totals,
+        enriched,
+        detective_items,
+        avg_daily_units,
+        safe_daily_kwh,
+        excess_units_total,
+        tariff,
+    )
 
     heatmap_dates = [d for d, _ in daily_totals]
     heatmap_lookup = {(r["date"], r["hour_int"]): r for r in enriched}
@@ -820,6 +927,8 @@ def analyze_readings(
             "latest_reading_at": f"{last_reading['date']} {last_reading['hour']}",
             "peak_day": peak_day_entry[0],
             "peak_day_units": peak_day_entry[1],
+            "daily_spend_rs": round(avg_daily_units * tariff, 2),
+            "current_load_kw": last_reading["units"],
             "model_name": "Isolation Forest (64 trees) + Median/MAD Robust Z-Score",
         },
         "date_bounds": date_bounds or {
@@ -836,6 +945,8 @@ def analyze_readings(
             "night_limit": round(night_limit, 2),
         },
         "detective": detective_items,
+        "fingerprints": fingerprints,
+        "challenges": challenges,
         "predictor": predictor,
         "advisor": advisor_actions,
         "appliances": appliances,
@@ -1004,3 +1115,52 @@ def handle_analyze_request(req):
         emission_factor=emission_factor,
         date_bounds=date_bounds,
     ), 200
+
+
+def evaluate_iot_packet(payload: dict) -> tuple[dict, int]:
+    """Evaluate a live ESP32/MQTT smart-meter telemetry packet against baseline thresholds."""
+    try:
+        device_id = str(payload.get("device_id") or "ESP32-MTR-01").strip()[:40]
+        voltage_v = float(payload.get("voltage_v", 230.0))
+        current_a = float(payload.get("current_a", 8.7))
+        power_factor = float(payload.get("power_factor", 0.95))
+        hour_int = int(payload.get("hour_int", 2))
+        tariff = float(payload.get("tariff", 7.5))
+    except (TypeError, ValueError):
+        return {"error": "Invalid numeric telemetry fields in IoT packet."}, 400
+
+    if not (0 <= hour_int <= 23) or voltage_v <= 0 or current_a < 0 or not (0.1 <= power_factor <= 1.0):
+        return {"error": "IoT packet values out of physical operating range."}, 400
+
+    if "units_kwh" in payload and payload["units_kwh"] is not None:
+        power_kw = round(float(payload["units_kwh"]), 3)
+    else:
+        power_kw = round((voltage_v * current_a * power_factor) / 1000.0, 3)
+
+    slot = get_time_slot(hour_int)
+    default_baseline = 2.0 if slot == "Night" else 3.2
+    baseline_kwh = float(payload.get("baseline_kwh") or default_baseline)
+    ratio = round(power_kw / baseline_kwh, 2) if baseline_kwh > 0 else 1.0
+    is_anomaly = ratio >= 1.8 or (slot == "Night" and power_kw >= 3.5)
+
+    if is_anomaly and slot == "Night":
+        suspect = "Unusual overnight heavy load or circuit fault (e.g. geyser/AC left on)"
+    elif is_anomaly:
+        suspect = f"High {slot.lower()} draw above normal baseline"
+    else:
+        suspect = "Normal operating load"
+
+    return {
+        "device_id": device_id,
+        "slot": slot,
+        "hour": f"{hour_int:02d}:00",
+        "voltage_v": round(voltage_v, 1),
+        "current_a": round(current_a, 2),
+        "power_factor": round(power_factor, 2),
+        "power_kw": power_kw,
+        "baseline_kwh": round(baseline_kwh, 2),
+        "ratio": ratio,
+        "status": "Anomaly" if is_anomaly else "Normal",
+        "hourly_cost_rs": round(power_kw * tariff, 2),
+        "suspect": suspect,
+    }, 200

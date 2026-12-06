@@ -3,9 +3,9 @@ from pathlib import Path
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 try:
-    from api._engine import handle_analyze_request, load_sample_csv
+    from api._engine import evaluate_iot_packet, handle_analyze_request, load_sample_csv
 except ImportError:
-    from _engine import handle_analyze_request, load_sample_csv
+    from _engine import evaluate_iot_packet, handle_analyze_request, load_sample_csv
 
 PUBLIC_DIR = str(Path(__file__).resolve().parent.parent / "public")
 app = Flask(__name__, static_folder=PUBLIC_DIR, static_url_path="")
@@ -37,6 +37,16 @@ def download_sample_csv():
 @app.route("/api/analyze", methods=["GET", "POST"])
 def analyze():
     payload, status = handle_analyze_request(request)
+    return jsonify(payload), status
+
+
+@app.route("/api/ingest", methods=["GET", "POST"])
+def ingest():
+    if request.method == "GET":
+        raw = request.args.to_dict()
+    else:
+        raw = request.get_json(silent=True) or request.form.to_dict() or {}
+    payload, status = evaluate_iot_packet(raw)
     return jsonify(payload), status
 
 
