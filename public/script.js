@@ -13,11 +13,14 @@ const APPLIANCE_COLORS = ["#2563eb", "#0d9488", "#4f46e5", "#059669", "#dc2626"]
 
 const sidebar = document.getElementById("sidebar");
 const mobileNavBtn = document.getElementById("mobile-nav-btn");
+const mobileCloseBtn = document.getElementById("mobile-close-btn");
 const navItems = Array.from(document.querySelectorAll(".nav-item"));
+const mobNavBtns = Array.from(document.querySelectorAll(".mob-nav-btn"));
 const viewSections = Array.from(document.querySelectorAll(".view-section"));
 const crumbView = document.getElementById("crumb-view");
 const pageHeading = document.getElementById("page-heading");
 const navAnomalyBadge = document.getElementById("nav-anomaly-badge");
+const mobAnomalyBadge = document.getElementById("mob-anomaly-badge");
 
 const apiDot = document.getElementById("api-dot");
 const apiStatusLabel = document.getElementById("api-status-label");
@@ -274,7 +277,7 @@ function resizeAllCharts() {
 }
 
 function switchView(viewName) {
-  for (const btn of navItems) {
+  for (const btn of [...navItems, ...mobNavBtns]) {
     const active = btn.dataset.view === viewName;
     if (active) btn.setAttribute("aria-current", "page");
     else btn.removeAttribute("aria-current");
@@ -421,8 +424,13 @@ function renderSmartAlertCenter() {
   if (openCount > 0) {
     navAnomalyBadge.hidden = false;
     navAnomalyBadge.textContent = String(openCount);
+    if (mobAnomalyBadge) {
+      mobAnomalyBadge.hidden = false;
+      mobAnomalyBadge.textContent = String(openCount);
+    }
   } else {
     navAnomalyBadge.hidden = true;
+    if (mobAnomalyBadge) mobAnomalyBadge.hidden = true;
   }
 
   const filtered = allAlerts.filter((a) => {
@@ -1192,8 +1200,11 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
   }
 }
 
-for (const btn of navItems) {
-  btn.addEventListener("click", () => switchView(btn.dataset.view));
+for (const btn of [...navItems, ...mobNavBtns]) {
+  btn.addEventListener("click", () => {
+    switchView(btn.dataset.view);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
 }
 
 viewAllAnomaliesBtn.addEventListener("click", () => switchView("anomalies"));
@@ -1202,6 +1213,13 @@ mobileNavBtn.addEventListener("click", () => {
   const open = sidebar.classList.toggle("is-open");
   mobileNavBtn.setAttribute("aria-expanded", String(open));
 });
+
+if (mobileCloseBtn) {
+  mobileCloseBtn.addEventListener("click", () => {
+    sidebar.classList.remove("is-open");
+    mobileNavBtn.setAttribute("aria-expanded", "false");
+  });
+}
 
 form.addEventListener("submit", (e) => {
   e.preventDefault();
