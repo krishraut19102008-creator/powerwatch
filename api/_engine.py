@@ -460,6 +460,7 @@ def analyze_readings(
     budget: float,
     alert_ratio: float = 1.8,
     night_limit: float = 3.5,
+    emission_factor: float = CO2_KG_PER_KWH,
 ) -> dict:
     """Compute baselines, detective diagnostics, predictions, carbon, budget, and score."""
     slot_groups: dict[str, list[float]] = defaultdict(list)
@@ -542,9 +543,9 @@ def analyze_readings(
     appliances = estimate_appliance_usage(enriched, total_units)
     efficiency = compute_efficiency_score(enriched, anomalies, total_units, excess_units_total)
 
-    logged_co2_kg = round(total_units * CO2_KG_PER_KWH, 2)
-    monthly_co2_kg = round(projected_monthly_units * CO2_KG_PER_KWH, 1)
-    avoidable_monthly_co2_kg = round(avg_daily_waste * 30 * CO2_KG_PER_KWH, 1)
+    logged_co2_kg = round(total_units * emission_factor, 2)
+    monthly_co2_kg = round(projected_monthly_units * emission_factor, 1)
+    avoidable_monthly_co2_kg = round(avg_daily_waste * 30 * emission_factor, 1)
     trees_needed_monthly = round(monthly_co2_kg / 1.75, 1)
 
     budget_used_pct = round((estimated_monthly_bill / budget) * 100, 1) if budget > 0 else 0.0
@@ -675,7 +676,7 @@ def analyze_readings(
         "appliances": appliances,
         "efficiency": efficiency,
         "carbon": {
-            "emission_factor": CO2_KG_PER_KWH,
+            "emission_factor": round(emission_factor, 2),
             "logged_co2_kg": logged_co2_kg,
             "monthly_co2_kg": monthly_co2_kg,
             "avoidable_monthly_co2_kg": avoidable_monthly_co2_kg,
@@ -777,6 +778,12 @@ def handle_analyze_request(req):
     except ValueError:
         night_limit = 3.5
 
+    try:
+        emission_factor = float(req.form.get("emission_factor") or req.args.get("emission_factor") or str(CO2_KG_PER_KWH))
+        emission_factor = max(0.05, min(2.0, emission_factor))
+    except ValueError:
+        emission_factor = CO2_KG_PER_KWH
+
     scenario = (req.form.get("scenario") or req.args.get("scenario") or "night_spike").strip()
 
     csv_text = None
@@ -804,4 +811,5 @@ def handle_analyze_request(req):
         budget,
         alert_ratio=alert_ratio,
         night_limit=night_limit,
+        emission_factor=emission_factor,
     ), 200

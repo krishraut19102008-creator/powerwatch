@@ -58,19 +58,38 @@
           <li>
             <button type="button" class="nav-item" data-view="simulator">
               <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
-              <span>SmartBill &amp; Budget</span>
+              <span>Energy Simulator</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-item" data-view="reports">
+              <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
+              <span>Automated Reports</span>
             </button>
           </li>
           <li>
             <button type="button" class="nav-item" data-view="logs">
-              <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
               <span>Readings Log</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-item" data-view="settings">
+              <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>Profile &amp; Settings</span>
             </button>
           </li>
         </ul>
       </nav>
 
       <div class="sidebar-footer">
+        <div class="profile-chip">
+          <div id="sidebar-avatar" class="avatar-circle" aria-hidden="true">KR</div>
+          <div>
+            <span id="sidebar-user-name" class="engine-title">Krish Raut</span>
+            <span id="sidebar-meter-id" class="engine-meta">MTR-2026-041</span>
+          </div>
+        </div>
         <div class="engine-card">
           <div class="engine-row">
             <span id="api-dot" class="status-dot status-pending" aria-hidden="true"></span>
@@ -568,6 +587,110 @@
               </div>
             </div>
           </section>
+
+          <section class="card" aria-labelledby="app-sim-heading">
+            <div class="card-head">
+              <div>
+                <h2 id="app-sim-heading" class="card-title">Appliance Energy Simulator (Run Custom Schedule in Python)</h2>
+                <p class="card-subtitle">Adjust daily runtime hours for household appliances and push the simulated meter log to the Python analyzer.</p>
+              </div>
+              <span id="app-sim-daily-pill" class="dataset-pill">Est. Daily Load: -- kWh</span>
+            </div>
+
+            <div class="sim-layout">
+              <div class="sim-controls">
+                <div class="field">
+                  <label for="app-ac-hours">Air Conditioner (1.5 kW): <span id="app-ac-val" class="mono-inline">6 hrs/day</span></label>
+                  <input type="range" id="app-ac-hours" min="0" max="14" step="1" value="6">
+                </div>
+                <div class="field">
+                  <label for="app-geyser-hours">Water Heater / Geyser (2.0 kW): <span id="app-geyser-val" class="mono-inline">2 hrs/day</span></label>
+                  <input type="range" id="app-geyser-hours" min="0" max="6" step="1" value="2">
+                </div>
+                <div class="field">
+                  <label for="app-wash-hours">Washing Machine &amp; Iron (1.2 kW): <span id="app-wash-val" class="mono-inline">2 hrs/day</span></label>
+                  <input type="range" id="app-wash-hours" min="0" max="5" step="1" value="2">
+                </div>
+                <div class="field">
+                  <label for="app-light-hours">Lighting &amp; Computers (0.45 kW): <span id="app-light-val" class="mono-inline">8 hrs/day</span></label>
+                  <input type="range" id="app-light-hours" min="1" max="16" step="1" value="8">
+                </div>
+                <div class="checkbox-row">
+                  <input type="checkbox" id="app-fault-spike" checked>
+                  <label for="app-fault-spike">Simulate night-time electrical surge (6.0 kWh at 02:00)</label>
+                </div>
+                <div class="form-actions sim-actions">
+                  <button type="button" id="run-appliance-sim-btn" class="btn btn-primary">Run Simulated Schedule in Python</button>
+                </div>
+              </div>
+
+              <div class="sim-results">
+                <div class="sim-kpi">
+                  <span class="kpi-label">Simulated Daily Energy</span>
+                  <strong id="app-sim-daily-kwh" class="kpi-value">--</strong>
+                </div>
+                <div class="sim-kpi">
+                  <span class="kpi-label">Simulated Monthly Bill</span>
+                  <strong id="app-sim-monthly-bill" class="kpi-value">--</strong>
+                </div>
+                <div class="sim-kpi">
+                  <span class="kpi-label">Simulated Monthly CO&#8322;</span>
+                  <strong id="app-sim-co2" class="kpi-value">--</strong>
+                </div>
+                <div class="sim-kpi sim-kpi-highlight">
+                  <span class="kpi-label">Peak Load Driver</span>
+                  <strong id="app-sim-driver" class="kpi-value">AC / Geyser</strong>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- VIEW 6: AUTOMATED ENERGY REPORTS -->
+        <div id="view-reports" class="view-section" hidden>
+          <section class="card" aria-labelledby="report-sched-heading">
+            <div class="card-head">
+              <div>
+                <h2 id="report-sched-heading" class="card-title">Automated Energy Report Generator &amp; Schedule</h2>
+                <p class="card-subtitle">Configure automated report cadence and export audit-ready energy reports.</p>
+              </div>
+              <span id="report-last-gen" class="dataset-pill">Last generated: Ready</span>
+            </div>
+
+            <form id="report-config-form" class="controls-form">
+              <div class="field field-compact">
+                <label for="rep-frequency">Automation Cadence</label>
+                <select id="rep-frequency" name="rep_frequency">
+                  <option value="Daily">Daily Digest</option>
+                  <option value="Weekly" selected>Weekly Executive Audit</option>
+                  <option value="Monthly">Monthly Billing Summary</option>
+                </select>
+              </div>
+              <div class="field field-compact">
+                <label for="rep-style">Report Scope</label>
+                <select id="rep-style" name="rep_style">
+                  <option value="full" selected>Full Technical &amp; AI Audit</option>
+                  <option value="summary">Executive Summary Only</option>
+                </select>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Generate Report Now</button>
+                <button type="button" id="download-txt-report-btn" class="btn btn-outline">Download Report (.txt)</button>
+                <button type="button" id="download-csv-report-btn" class="btn btn-outline">Export Analyzed CSV</button>
+                <button type="button" id="print-report-btn" class="btn btn-outline">Print / Save PDF</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="card" aria-labelledby="report-preview-heading">
+            <div class="card-head">
+              <div>
+                <h2 id="report-preview-heading" class="card-title">Generated Energy Audit Preview</h2>
+                <p class="card-subtitle">Live report compiled from your user profile and Python backend diagnostics.</p>
+              </div>
+            </div>
+            <pre id="report-preview-box" class="report-pre">Generating report...</pre>
+          </section>
         </div>
 
         <!-- VIEW 6: READINGS LOG -->
@@ -616,6 +739,64 @@
                 </tbody>
               </table>
             </div>
+          </section>
+        </div>
+
+        <!-- VIEW 7: USER PROFILE & CUSTOM SETTINGS -->
+        <div id="view-settings" class="view-section" hidden>
+          <section class="card" aria-labelledby="profile-heading">
+            <div class="card-head">
+              <div>
+                <h2 id="profile-heading" class="card-title">User Profile &amp; Custom Platform Settings</h2>
+                <p class="card-subtitle">Customize your meter identity, grid emission factor, and default billing preferences (saved in browser).</p>
+              </div>
+            </div>
+
+            <form id="profile-settings-form" class="profile-grid">
+              <div class="field">
+                <label for="prof-name">Owner / Student Name</label>
+                <input type="text" id="prof-name" value="Krish Raut" required>
+              </div>
+              <div class="field">
+                <label for="prof-facility">Household / Facility Name</label>
+                <input type="text" id="prof-facility" value="ENTC Smart Energy Lab" required>
+              </div>
+              <div class="field">
+                <label for="prof-meter">Meter Serial ID</label>
+                <input type="text" id="prof-meter" value="MTR-2026-041" required>
+              </div>
+              <div class="field">
+                <label for="prof-type">Facility Type</label>
+                <select id="prof-type">
+                  <option value="Apartment (1-2 BHK)">Apartment (1-2 BHK)</option>
+                  <option value="Independent House" selected>Independent House</option>
+                  <option value="College Lab / Hostel">College Lab / Hostel</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="prof-grid">Grid Carbon Emission Factor</label>
+                <select id="prof-grid">
+                  <option value="0.82" selected>Standard India Grid (0.82 kg CO2/kWh)</option>
+                  <option value="0.42">Rooftop Solar Hybrid (0.42 kg CO2/kWh)</option>
+                  <option value="0.95">Coal-Heavy Thermal Grid (0.95 kg CO2/kWh)</option>
+                  <option value="0.12">Renewable Microgrid (0.12 kg CO2/kWh)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="prof-tariff">Default Tariff Rate (Rs. / kWh)</label>
+                <input type="number" id="prof-tariff" value="7.50" min="0.50" max="100" step="0.25" required>
+              </div>
+              <div class="field">
+                <label for="prof-budget">Default Monthly Budget (Rs.)</label>
+                <input type="number" id="prof-budget" value="15000" min="100" max="500000" step="100" required>
+              </div>
+
+              <div class="form-actions profile-actions">
+                <button type="submit" class="btn btn-primary">Save Profile &amp; Apply to Dashboard</button>
+                <button type="button" id="reset-profile-btn" class="btn btn-outline">Reset Defaults</button>
+              </div>
+            </form>
+            <p id="profile-save-msg" class="status-msg" role="status" aria-live="polite"></p>
           </section>
         </div>
       </main>

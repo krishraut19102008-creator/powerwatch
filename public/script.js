@@ -3,8 +3,10 @@ const VIEW_TITLES = {
   anomalies: ["Smart Alert Center", "Smart Alert Center & AI Energy Detective"],
   analytics: ["Predictor & Heatmap", "Smart Predictor, Heatmap & Appliances"],
   advisor: ["AI Advisor & Carbon", "AI Energy Advisor, Score & Carbon"],
-  simulator: ["SmartBill & Budget", "SmartBill, Budget Tracker & Simulator"],
+  simulator: ["Energy Simulator", "SmartBill, Budget & Appliance Simulator"],
+  reports: ["Automated Reports", "Automated Energy Reports & Exports"],
   logs: ["Readings Log", "Meter Readings Audit Log"],
+  settings: ["Profile & Settings", "User Profile & Custom Settings"],
 };
 
 const APPLIANCE_COLORS = ["#2563eb", "#0d9488", "#4f46e5", "#059669", "#dc2626"];
@@ -106,6 +108,45 @@ const simNewBill = document.getElementById("sim-new-bill");
 const simMonthlySave = document.getElementById("sim-monthly-save");
 const simAnnualSave = document.getElementById("sim-annual-save");
 
+const appAcHours = document.getElementById("app-ac-hours");
+const appAcVal = document.getElementById("app-ac-val");
+const appGeyserHours = document.getElementById("app-geyser-hours");
+const appGeyserVal = document.getElementById("app-geyser-val");
+const appWashHours = document.getElementById("app-wash-hours");
+const appWashVal = document.getElementById("app-wash-val");
+const appLightHours = document.getElementById("app-light-hours");
+const appLightVal = document.getElementById("app-light-val");
+const appFaultSpike = document.getElementById("app-fault-spike");
+const runApplianceSimBtn = document.getElementById("run-appliance-sim-btn");
+const appSimDailyPill = document.getElementById("app-sim-daily-pill");
+const appSimDailyKwh = document.getElementById("app-sim-daily-kwh");
+const appSimMonthlyBill = document.getElementById("app-sim-monthly-bill");
+const appSimCo2 = document.getElementById("app-sim-co2");
+const appSimDriver = document.getElementById("app-sim-driver");
+
+const reportConfigForm = document.getElementById("report-config-form");
+const repFrequency = document.getElementById("rep-frequency");
+const repStyle = document.getElementById("rep-style");
+const reportLastGen = document.getElementById("report-last-gen");
+const reportPreviewBox = document.getElementById("report-preview-box");
+const downloadTxtReportBtn = document.getElementById("download-txt-report-btn");
+const downloadCsvReportBtn = document.getElementById("download-csv-report-btn");
+const printReportBtn = document.getElementById("print-report-btn");
+
+const sidebarAvatar = document.getElementById("sidebar-avatar");
+const sidebarUserName = document.getElementById("sidebar-user-name");
+const sidebarMeterId = document.getElementById("sidebar-meter-id");
+const profileSettingsForm = document.getElementById("profile-settings-form");
+const profName = document.getElementById("prof-name");
+const profFacility = document.getElementById("prof-facility");
+const profMeter = document.getElementById("prof-meter");
+const profType = document.getElementById("prof-type");
+const profGrid = document.getElementById("prof-grid");
+const profTariff = document.getElementById("prof-tariff");
+const profBudget = document.getElementById("prof-budget");
+const resetProfileBtn = document.getElementById("reset-profile-btn");
+const profileSaveMsg = document.getElementById("profile-save-msg");
+
 const readingsTbody = document.getElementById("readings-tbody");
 const filterSlotSelect = document.getElementById("filter-slot");
 const filterAnomaliesCheckbox = document.getElementById("filter-anomalies");
@@ -120,6 +161,55 @@ let runCounter = 0;
 let activeAlertFilter = "all";
 let testAlerts = [];
 const ALERT_STATE_KEY = "powerwatch_alert_states_v1";
+const PROFILE_STORAGE_KEY = "powerwatch_profile_v1";
+const REPORT_PREFS_KEY = "powerwatch_report_prefs_v1";
+
+const DEFAULT_PROFILE = {
+  name: "Krish Raut",
+  facility: "ENTC Smart Energy Lab",
+  meterId: "MTR-2026-041",
+  facilityType: "Independent House",
+  emissionFactor: "0.82",
+  defaultTariff: "7.50",
+  defaultBudget: "15000",
+};
+
+function loadProfile() {
+  try {
+    return { ...DEFAULT_PROFILE, ...JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) || "{}") };
+  } catch {
+    return { ...DEFAULT_PROFILE };
+  }
+}
+
+function saveProfile(profile) {
+  try {
+    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function applyProfileToUI(profile) {
+  const initials = profile.name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("") || "PW";
+
+  sidebarAvatar.textContent = initials;
+  sidebarUserName.textContent = profile.name;
+  sidebarMeterId.textContent = `${profile.meterId} • ${profile.facilityType}`;
+
+  profName.value = profile.name;
+  profFacility.value = profile.facility;
+  profMeter.value = profile.meterId;
+  profType.value = profile.facilityType;
+  profGrid.value = profile.emissionFactor;
+  profTariff.value = profile.defaultTariff;
+  profBudget.value = profile.defaultBudget;
+}
 
 function loadAlertStates() {
   try {
@@ -619,6 +709,168 @@ function renderReadingsTable(readings) {
   }
 }
 
+function buildAutomatedReportText() {
+  if (!latestPayload) return "Run an analysis to generate a report.";
+  const p = loadProfile();
+  const s = latestPayload.summary;
+  const eff = latestPayload.efficiency;
+  const bud = latestPayload.budget;
+  const carb = latestPayload.carbon;
+  const pred = latestPayload.predictor;
+  const alerts = getCombinedAlerts();
+  const states = loadAlertStates();
+  const scope = repStyle ? repStyle.value : "full";
+  const freq = repFrequency ? repFrequency.value : "Weekly";
+  const nowStr = new Date().toLocaleString();
+
+  const lines = [
+    "================================================================",
+    `POWERWATCH AUTOMATED ENERGY AUDIT REPORT (${freq.toUpperCase()})`,
+    "================================================================",
+    `Generated On : ${nowStr}`,
+    `Owner / User : ${p.name}`,
+    `Facility     : ${p.facility} (${p.facilityType})`,
+    `Meter ID     : ${p.meterId}`,
+    `Grid Factor  : ${carb.emission_factor} kg CO2/kWh`,
+    "----------------------------------------------------------------",
+    "1. EXECUTIVE KPI SUMMARY",
+    `  - Total Logged Energy     : ${s.total_units.toFixed(1)} kWh (${s.total_readings} readings / ${s.days_analyzed} days)`,
+    `  - Average Daily Usage     : ${s.avg_daily_units.toFixed(2)} kWh/day`,
+    `  - Next-Day Forecast       : ${pred.next_day_kwh.toFixed(2)} kWh (${pred.trend_label})`,
+    `  - Energy Efficiency Score : ${eff.score} / 100 (Grade ${eff.grade} - ${eff.status})`,
+    `  - Projected Monthly Bill  : Rs. ${s.estimated_monthly_bill.toFixed(0)} (@ Rs. ${s.tariff_per_unit.toFixed(2)}/kWh)`,
+    `  - Monthly Budget Status   : ${bud.used_pct.toFixed(1)}% of Rs. ${bud.monthly_budget.toFixed(0)} (${bud.on_track ? "WITHIN BUDGET" : "OVER BUDGET"})`,
+    `  - Carbon Footprint        : ${carb.monthly_co2_kg.toFixed(0)} kg CO2/mo (Avoidable: ${carb.avoidable_monthly_co2_kg.toFixed(1)} kg/mo)`,
+  ];
+
+  if (scope === "full") {
+    lines.push("----------------------------------------------------------------");
+    lines.push("2. SMART ALERT CENTER & DETECTIVE FINDINGS");
+    if (alerts.length === 0) {
+      lines.push("  No anomalies or budget alerts flagged.");
+    } else {
+      for (const a of alerts) {
+        const st = (states[a.id] || "open").toUpperCase();
+        lines.push(`  [${st}] [${a.severity}] ${a.title} (${a.timestamp})`);
+        lines.push(`    -> ${a.metric_summary} | Impact: Rs. ${a.cost_impact.toFixed(0)}`);
+      }
+    }
+
+    lines.push("----------------------------------------------------------------");
+    lines.push("3. APPLIANCE USAGE INTELLIGENCE");
+    for (const appItem of latestPayload.appliances) {
+      lines.push(`  - ${appItem.category}: ${appItem.units.toFixed(1)} kWh (${appItem.share_pct.toFixed(1)}%)`);
+    }
+
+    lines.push("----------------------------------------------------------------");
+    lines.push("4. AI ENERGY ADVISOR RECOMMENDATIONS");
+    for (const adv of latestPayload.advisor) {
+      lines.push(`  - [${adv.priority}] ${adv.title} (Save ~Rs. ${adv.estimated_monthly_savings}/mo)`);
+      lines.push(`    ${adv.description}`);
+    }
+  }
+
+  lines.push("================================================================");
+  return lines.join("\n");
+}
+
+function renderAutomatedReport() {
+  if (!reportPreviewBox) return;
+  reportPreviewBox.textContent = buildAutomatedReportText();
+  if (reportLastGen) {
+    reportLastGen.textContent = `Last generated: ${new Date().toLocaleTimeString()}`;
+  }
+}
+
+function computeApplianceSimulationStats() {
+  const acHrs = Number(appAcHours.value);
+  const geyserHrs = Number(appGeyserHours.value);
+  const washHrs = Number(appWashHours.value);
+  const lightHrs = Number(appLightHours.value);
+  const hasFault = appFaultSpike.checked;
+
+  appAcVal.textContent = `${acHrs} hrs/day`;
+  appGeyserVal.textContent = `${geyserHrs} hrs/day`;
+  appWashVal.textContent = `${washHrs} hrs/day`;
+  appLightVal.textContent = `${lightHrs} hrs/day`;
+
+  const baseStandbyDaily = 0.22 * 24;
+  const acDaily = acHrs * 1.5;
+  const geyserDaily = geyserHrs * 2.0;
+  const washDaily = washHrs * 1.2;
+  const lightDaily = lightHrs * 0.45;
+  const faultDaily = hasFault ? 4.5 / 3 : 0;
+
+  const dailyTotal = baseStandbyDaily + acDaily + geyserDaily + washDaily + lightDaily + faultDaily;
+  const tariff = Number(tariffInput.value || 7.5);
+  const profile = loadProfile();
+  const ef = Number(profile.emissionFactor || 0.82);
+
+  const shares = [
+    ["Air Conditioner", acDaily],
+    ["Water Geyser", geyserDaily],
+    ["Washer & Iron", washDaily],
+    ["Lights & PCs", lightDaily],
+  ].sort((a, b) => b[1] - a[1]);
+
+  appSimDailyPill.textContent = `Est. Daily Load: ${dailyTotal.toFixed(1)} kWh`;
+  appSimDailyKwh.textContent = `${dailyTotal.toFixed(1)} kWh/day`;
+  appSimMonthlyBill.textContent = `Rs. ${(dailyTotal * 30 * tariff).toFixed(0)}`;
+  appSimCo2.textContent = `${(dailyTotal * 30 * ef).toFixed(0)} kg/mo`;
+  appSimDriver.textContent = shares[0][1] > 0 ? shares[0][0] : "Standby";
+}
+
+function buildSimulatedScheduleCsv() {
+  const acHrs = Number(appAcHours.value);
+  const geyserHrs = Number(appGeyserHours.value);
+  const washHrs = Number(appWashHours.value);
+  const lightHrs = Number(appLightHours.value);
+  const hasFault = appFaultSpike.checked;
+
+  const lines = ["date,hour,units,note"];
+  const dates = ["2026-12-01", "2026-12-02", "2026-12-03"];
+
+  for (let dIdx = 0; dIdx < dates.length; dIdx += 1) {
+    const day = dates[dIdx];
+    for (let hr = 0; hr < 24; hr += 1) {
+      let units = 0.22;
+      const notes = [];
+
+      if (hr >= 6 && hr < 6 + geyserHrs) {
+        units += 2.0;
+        notes.push("Geyser");
+      }
+      if (hr >= 12 && hr < 12 + Math.ceil(acHrs / 2)) {
+        units += 1.5;
+        notes.push("Afternoon AC");
+      }
+      if (hr >= 20 && hr < 20 + Math.floor(acHrs / 2)) {
+        units += 1.5;
+        notes.push("Evening AC");
+      }
+      if (hr >= 9 && hr < 9 + washHrs) {
+        units += 1.2;
+        notes.push("Washer/Iron");
+      }
+      if (hr >= 17 && hr < Math.min(24, 17 + lightHrs)) {
+        units += 0.45;
+        notes.push("Lighting & PC");
+      } else if (lightHrs > 7 && hr >= 8 && hr < 8 + (lightHrs - 7)) {
+        units += 0.45;
+        notes.push("Daytime PC");
+      }
+
+      if (hasFault && dIdx === 2 && hr === 2) {
+        units = 6.0;
+        notes.push("Simulated night-time surge");
+      }
+
+      lines.push(`${day},${String(hr).padStart(2, "0")}:00,${units.toFixed(2)},${notes.join(" + ") || "Base standby"}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 function updateSimulator() {
   if (!latestPayload) return;
   const s = latestPayload.summary;
@@ -800,11 +1052,13 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
   setApiState("status-pending", "Analyzing...", "Running Python Engine");
 
   try {
+    const profile = loadProfile();
     const tariffVal = tariffInput.value || "7.5";
     const budgetVal = budgetInput.value || "15000";
     const scenarioVal = scenarioSelect.value || "night_spike";
     const alertRatioVal = ruleRatioSelect ? ruleRatioSelect.value : "1.8";
     const nightLimitVal = ruleNightLimitInput ? ruleNightLimitInput.value : "3.5";
+    const efVal = profile.emissionFactor || "0.82";
     if (downloadCsvLink) {
       downloadCsvLink.href = `/api/sample_csv?scenario=${encodeURIComponent(scenarioVal)}`;
     }
@@ -812,7 +1066,7 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
 
     if (useSampleOnly || !fileInput.files.length) {
       const seedVal = useFreshSeed ? (runCounter += 1) * 137 + (Date.now() % 997) : 0;
-      const q = `tariff=${encodeURIComponent(tariffVal)}&budget=${encodeURIComponent(budgetVal)}&scenario=${encodeURIComponent(scenarioVal)}&seed=${seedVal}&alert_ratio=${encodeURIComponent(alertRatioVal)}&night_limit=${encodeURIComponent(nightLimitVal)}`;
+      const q = `tariff=${encodeURIComponent(tariffVal)}&budget=${encodeURIComponent(budgetVal)}&scenario=${encodeURIComponent(scenarioVal)}&seed=${seedVal}&alert_ratio=${encodeURIComponent(alertRatioVal)}&night_limit=${encodeURIComponent(nightLimitVal)}&emission_factor=${encodeURIComponent(efVal)}`;
       response = await fetch(`/api/analyze?${q}`, { cache: "no-store" });
     } else {
       const formData = new FormData();
@@ -822,6 +1076,7 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
       formData.append("scenario", scenarioVal);
       formData.append("alert_ratio", alertRatioVal);
       formData.append("night_limit", nightLimitVal);
+      formData.append("emission_factor", efVal);
       response = await fetch("/api/analyze", {
         method: "POST",
         body: formData,
@@ -870,6 +1125,8 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
     renderReadingsTable(payload.readings);
     renderCharts(payload);
     updateSimulator();
+    computeApplianceSimulationStats();
+    renderAutomatedReport();
     requestAnimationFrame(resizeAllCharts);
 
     const nowStr = new Date().toLocaleTimeString();
@@ -1003,5 +1260,154 @@ exportAlertsBtn.addEventListener("click", () => {
 });
 
 window.addEventListener("DOMContentLoaded", () => {
-  runAnalysis(true);
+  const profile = loadProfile();
+  applyProfileToUI(profile);
+  tariffInput.value = profile.defaultTariff;
+  budgetInput.value = profile.defaultBudget;
+  try {
+    const rp = JSON.parse(localStorage.getItem(REPORT_PREFS_KEY) || "{}");
+    if (rp.frequency && repFrequency) repFrequency.value = rp.frequency;
+    if (rp.style && repStyle) repStyle.value = rp.style;
+  } catch {
+    // Ignore storage errors
+  }
+  computeApplianceSimulationStats();
+  runAnalysis(true, false);
 });
+
+for (const el of [appAcHours, appGeyserHours, appWashHours, appLightHours, appFaultSpike]) {
+  if (el) el.addEventListener("input", computeApplianceSimulationStats);
+}
+
+if (runApplianceSimBtn) {
+  runApplianceSimBtn.addEventListener("click", async () => {
+    runApplianceSimBtn.disabled = true;
+    setStatus("Running custom appliance schedule through Python API...");
+    try {
+      const profile = loadProfile();
+      const csvText = buildSimulatedScheduleCsv();
+      const resp = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          csv: csvText,
+          tariff: tariffInput.value || "7.5",
+          budget: budgetInput.value || "15000",
+          alert_ratio: ruleRatioSelect.value || "1.8",
+          night_limit: ruleNightLimitInput.value || "3.5",
+          emission_factor: profile.emissionFactor || "0.82",
+        }),
+      });
+      const payload = await resp.json();
+      if (!resp.ok) {
+        setStatus(payload.error || "Simulation failed.", true);
+        return;
+      }
+      latestPayload = payload;
+      datasetPill.textContent = "Dataset: Custom Appliance Simulation";
+      setApiState(
+        "status-ok",
+        "Python API Connected",
+        `${payload.summary.total_readings} simulated readings`
+      );
+      renderAlert(payload.primary_alert);
+      renderOverview(payload);
+      renderSmartAlertCenter();
+      renderHeatmap(payload.heatmap);
+      renderPredictorAndSlots(payload);
+      renderAdvisorCarbonAndScore(payload);
+      renderBudgetTracker(payload.budget);
+      renderReadingsTable(payload.readings);
+      renderCharts(payload);
+      updateSimulator();
+      renderAutomatedReport();
+      setStatus(`Appliance simulation complete: Projected bill Rs. ${payload.summary.estimated_monthly_bill.toFixed(0)}/mo.`);
+      switchView("overview");
+    } catch {
+      setStatus("Could not run simulated appliance schedule.", true);
+    } finally {
+      runApplianceSimBtn.disabled = false;
+    }
+  });
+}
+
+if (reportConfigForm) {
+  reportConfigForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    try {
+      localStorage.setItem(
+        REPORT_PREFS_KEY,
+        JSON.stringify({ frequency: repFrequency.value, style: repStyle.value })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+    renderAutomatedReport();
+  });
+}
+
+if (downloadTxtReportBtn) {
+  downloadTxtReportBtn.addEventListener("click", () => {
+    const text = buildAutomatedReportText();
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "powerwatch_energy_report.txt";
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+}
+
+if (downloadCsvReportBtn) {
+  downloadCsvReportBtn.addEventListener("click", () => {
+    if (!latestPayload) return;
+    const header = "date,hour,period,units_kwh,baseline_kwh,ratio,z_score,status,note";
+    const rows = latestPayload.readings.map(
+      (r) => `${r.date},${r.hour},${r.slot},${r.units},${r.baseline},${r.ratio},${r.z_score},${r.status},"${(r.note || "").replace(/"/g, '""')}"`
+    );
+    const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "powerwatch_analyzed_readings.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+}
+
+if (printReportBtn) {
+  printReportBtn.addEventListener("click", () => window.print());
+}
+
+if (profileSettingsForm) {
+  profileSettingsForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const updated = {
+      name: profName.value.trim() || DEFAULT_PROFILE.name,
+      facility: profFacility.value.trim() || DEFAULT_PROFILE.facility,
+      meterId: profMeter.value.trim() || DEFAULT_PROFILE.meterId,
+      facilityType: profType.value,
+      emissionFactor: profGrid.value,
+      defaultTariff: profTariff.value || DEFAULT_PROFILE.defaultTariff,
+      defaultBudget: profBudget.value || DEFAULT_PROFILE.defaultBudget,
+    };
+    saveProfile(updated);
+    applyProfileToUI(updated);
+    tariffInput.value = updated.defaultTariff;
+    budgetInput.value = updated.defaultBudget;
+    profileSaveMsg.textContent = `Saved profile for ${updated.name} (${updated.meterId}) and updated dashboard defaults.`;
+    runAnalysis(true, false);
+  });
+}
+
+if (resetProfileBtn) {
+  resetProfileBtn.addEventListener("click", () => {
+    saveProfile(DEFAULT_PROFILE);
+    applyProfileToUI(DEFAULT_PROFILE);
+    tariffInput.value = DEFAULT_PROFILE.defaultTariff;
+    budgetInput.value = DEFAULT_PROFILE.defaultBudget;
+    profileSaveMsg.textContent = "Profile reset to default settings.";
+    runAnalysis(true, false);
+  });
+}
