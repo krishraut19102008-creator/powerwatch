@@ -454,7 +454,13 @@ def build_advisor_actions(
     return actions
 
 
-def analyze_readings(readings: list[dict], tariff: float, budget: float) -> dict:
+def analyze_readings(
+    readings: list[dict],
+    tariff: float,
+    budget: float,
+    alert_ratio: float = 1.8,
+    night_limit: float = 3.5,
+) -> dict:
     """Compute baselines, detective diagnostics, predictions, carbon, budget, and score."""
     slot_groups: dict[str, list[float]] = defaultdict(list)
     hour_groups: dict[str, list[float]] = defaultdict(list)
@@ -482,8 +488,11 @@ def analyze_readings(readings: list[dict], tariff: float, budget: float) -> dict
         baseline, robust_std = slot_stats[r["slot"]]
         ratio = r["units"] / baseline if baseline > 0 else 1.0
         z_score = (r["units"] - baseline) / robust_std
-        is_anomaly = (ratio >= 1.8 and (r["units"] - baseline) >= 1.0) or (
-            z_score >= 3.0 and (r["units"] - baseline) >= 1.0
+        night_breach = r["slot"] == "Night" and r["units"] >= night_limit
+        is_anomaly = (
+            (ratio >= alert_ratio and (r["units"] - baseline) >= 0.8)
+            or (z_score >= 3.0 and (r["units"] - baseline) >= 1.0)
+            or night_breach
         )
 
         excess = max(0.0, r["units"] - baseline) if is_anomaly else 0.0
@@ -605,6 +614,39 @@ def analyze_readings(readings: list[dict], tariff: float, budget: float) -> dict
         standby_share,
     )
 
+    # Structured Smart Alert Center feed (spike alerts + budget overrun alert)
+    smart_alerts = []
+    for item in detective_items:
+        smart_alerts.append(
+            {
+                "id": f"spike-{item['date']}-{item['hour']}",
+                "category": "Usage Spike",
+                "severity": item["severity"],
+                "title": f"Unusual {item['slot']} Usage ({item['units']:.1f} units)",
+                "timestamp": f"{item['date']} {item['hour']}",
+                "metric_summary": f"{item['units']:.2f} kWh vs {item['baseline']:.2f} kWh baseline ({item['ratio']:.1f}x)",
+                "suspect": item["suspect"],
+                "action": item["detective_action"],
+                "cost_impact": round(item["excess_units"] * tariff, 2),
+            }
+        )
+
+    if estimated_monthly_bill > budget:
+        overrun = round(estimated_monthly_bill - budget, 2)
+        smart_alerts.append(
+            {
+                "id": f"budget-{round(budget)}-{round(tariff, 2)}",
+                "category": "Budget Overrun",
+                "severity": "High",
+                "title": f"Projected Bill Exceeds Budget by Rs. {overrun:,.0f}",
+                "timestamp": "30-Day Projection",
+                "metric_summary": f"Projected Rs. {estimated_monthly_bill:,.0f} vs Rs. {budget:,.0f} budget ({budget_used_pct:.1f}%)",
+                "suspect": "Sustained daily load above safe budget target",
+                "action": f"Reduce daily average below {safe_daily_kwh:.1f} kWh/day or resolve active anomalies.",
+                "cost_impact": overrun,
+            }
+        )
+
     return {
         "summary": {
             "total_readings": len(enriched),
@@ -622,6 +664,11 @@ def analyze_readings(readings: list[dict], tariff: float, budget: float) -> dict
             "peak_hour_avg": peak_hour_avg,
         },
         "primary_alert": primary_alert,
+        "smart_alerts": smart_alerts,
+        "alert_rules": {
+            "alert_ratio": round(alert_ratio, 2),
+            "night_limit": round(night_limit, 2),
+        },
         "detective": detective_items,
         "predictor": predictor,
         "advisor": advisor_actions,
@@ -718,6 +765,18 @@ def handle_analyze_request(req):
     except ValueError:
         seed = 0
 
+    try:
+        alert_ratio = float(req.form.get("alert_ratio") or req.args.get("alert_ratio") or "1.8")
+        alert_ratio = max(1.2, min(4.0, alert_ratio))
+    except ValueError:
+        alert_ratio = 1.8
+
+    try:
+        night_limit = float(req.form.get("night_limit") or req.args.get("night_limit") or "3.5")
+        night_limit = max(1.0, min(20.0, night_limit))
+    except ValueError:
+        night_limit = 3.5
+
     scenario = (req.form.get("scenario") or req.args.get("scenario") or "night_spike").strip()
 
     csv_text = None
@@ -739,4 +798,10 @@ def handle_analyze_request(req):
     except ValueError as exc:
         return {"error": str(exc)}, 400
 
-    return analyze_readings(readings, tariff, budget), 200
+    return analyze_readings(
+        readings,
+        tariff,
+        budget,
+        alert_ratio=alert_ratio,
+        night_limit=night_limit,
+    ), 200

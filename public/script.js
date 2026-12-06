@@ -1,6 +1,6 @@
 const VIEW_TITLES = {
   overview: ["Executive Overview", "Executive Energy Overview"],
-  anomalies: ["AI Energy Detective", "AI Energy Detective & Anomaly Center"],
+  anomalies: ["Smart Alert Center", "Smart Alert Center & AI Energy Detective"],
   analytics: ["Predictor & Heatmap", "Smart Predictor, Heatmap & Appliances"],
   advisor: ["AI Advisor & Carbon", "AI Energy Advisor, Score & Carbon"],
   simulator: ["SmartBill & Budget", "SmartBill, Budget Tracker & Simulator"],
@@ -59,6 +59,17 @@ const ovBudgetDetail = document.getElementById("ov-budget-detail");
 const recommendationsList = document.getElementById("recommendations-list");
 
 const anomalyCardsContainer = document.getElementById("anomaly-cards-container");
+const alertRulesForm = document.getElementById("alert-rules-form");
+const ruleRatioSelect = document.getElementById("rule-ratio");
+const ruleNightLimitInput = document.getElementById("rule-night-limit");
+const triggerTestAlertBtn = document.getElementById("trigger-test-alert-btn");
+const exportAlertsBtn = document.getElementById("export-alerts-btn");
+const resetAlertStatesBtn = document.getElementById("reset-alert-states-btn");
+const alertFilterButtons = Array.from(document.querySelectorAll("[data-alert-filter]"));
+const countAllEl = document.getElementById("count-all");
+const countOpenEl = document.getElementById("count-open");
+const countAckEl = document.getElementById("count-ack");
+const countResEl = document.getElementById("count-res");
 const heatmapContainer = document.getElementById("heatmap-container");
 const heatmapHoverReadout = document.getElementById("heatmap-hover-readout");
 const predictorTrendSub = document.getElementById("predictor-trend-sub");
@@ -106,6 +117,25 @@ let hourlyProfileChart = null;
 let dailyChart = null;
 let latestPayload = null;
 let runCounter = 0;
+let activeAlertFilter = "all";
+let testAlerts = [];
+const ALERT_STATE_KEY = "powerwatch_alert_states_v1";
+
+function loadAlertStates() {
+  try {
+    return JSON.parse(localStorage.getItem(ALERT_STATE_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function saveAlertStates(states) {
+  try {
+    localStorage.setItem(ALERT_STATE_KEY, JSON.stringify(states));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function setStatus(text, isError = false) {
   statusMsg.textContent = text;
@@ -239,45 +269,127 @@ function renderOverview(data) {
   }
 }
 
-function renderDetective(detectiveItems, tariff) {
+function getCombinedAlerts() {
+  const apiAlerts = (latestPayload && latestPayload.smart_alerts) ? latestPayload.smart_alerts : [];
+  return [...testAlerts, ...apiAlerts];
+}
+
+function renderSmartAlertCenter() {
+  const states = loadAlertStates();
+  const allAlerts = getCombinedAlerts();
+
+  let openCount = 0;
+  let ackCount = 0;
+  let resCount = 0;
+
+  for (const a of allAlerts) {
+    const st = states[a.id] || "open";
+    if (st === "acknowledged") ackCount += 1;
+    else if (st === "resolved") resCount += 1;
+    else openCount += 1;
+  }
+
+  countAllEl.textContent = String(allAlerts.length);
+  countOpenEl.textContent = String(openCount);
+  countAckEl.textContent = String(ackCount);
+  countResEl.textContent = String(resCount);
+
+  if (openCount > 0) {
+    navAnomalyBadge.hidden = false;
+    navAnomalyBadge.textContent = String(openCount);
+  } else {
+    navAnomalyBadge.hidden = true;
+  }
+
+  const filtered = allAlerts.filter((a) => {
+    const st = states[a.id] || "open";
+    return activeAlertFilter === "all" || st === activeAlertFilter;
+  });
+
   anomalyCardsContainer.innerHTML = "";
-  if (!detectiveItems || detectiveItems.length === 0) {
+  if (filtered.length === 0) {
     const p = document.createElement("p");
     p.className = "muted-text";
-    p.textContent = "No abnormal consumption spikes were flagged in the current dataset.";
+    p.textContent = allAlerts.length === 0
+      ? "No alerts triggered under the current threshold rules."
+      : `No ${activeAlertFilter} alerts in the queue.`;
     anomalyCardsContainer.appendChild(p);
     return;
   }
 
-  for (const item of detectiveItems) {
+  for (const item of filtered) {
+    const state = states[item.id] || "open";
     const card = document.createElement("article");
-    card.className = "anomaly-card";
+    card.className = `anomaly-card state-${state}`;
 
     const head = document.createElement("div");
     head.className = "anomaly-card-head";
 
     const title = document.createElement("h3");
     title.className = "anomaly-card-title";
-    title.textContent = `${item.date} at ${item.hour} (${item.slot})`;
+    title.textContent = item.title;
 
     const badge = document.createElement("span");
-    badge.className = "badge badge-anomaly";
-    badge.textContent = `${item.severity} • ${item.ratio.toFixed(1)}x`;
+    badge.className = `badge ${state === "resolved" ? "badge-normal" : state === "acknowledged" ? "badge-medium" : "badge-anomaly"}`;
+    badge.textContent = `${item.severity} • ${state.toUpperCase()}`;
 
     head.append(title, badge);
     card.appendChild(head);
 
-    const nums = document.createElement("p");
-    nums.className = "anomaly-card-nums";
-    const wasteCost = item.excess_units * tariff;
-    nums.textContent = `Observed: ${item.units.toFixed(2)} kWh | Baseline: ${item.baseline.toFixed(2)} kWh | Excess: +${item.excess_units.toFixed(2)} kWh (Rs. ${wasteCost.toFixed(2)})`;
-    card.appendChild(nums);
+    const meta = document.createElement("p");
+    meta.className = "anomaly-card-nums";
+    meta.textContent = `${item.category} • ${item.timestamp} | ${item.metric_summary}`;
+    card.appendChild(meta);
 
     const suspect = document.createElement("p");
     suspect.className = "anomaly-card-note";
-    suspect.textContent = `Suspect: ${item.suspect}. ${item.detective_action}`;
+    suspect.textContent = `Diagnosis: ${item.suspect}. ${item.action} (Impact: Rs. ${item.cost_impact.toFixed(0)})`;
     card.appendChild(suspect);
 
+    const actions = document.createElement("div");
+    actions.className = "alert-card-actions";
+
+    if (state === "open") {
+      const ackBtn = document.createElement("button");
+      ackBtn.type = "button";
+      ackBtn.className = "btn btn-outline btn-xs";
+      ackBtn.textContent = "Acknowledge";
+      ackBtn.addEventListener("click", () => {
+        const cur = loadAlertStates();
+        cur[item.id] = "acknowledged";
+        saveAlertStates(cur);
+        renderSmartAlertCenter();
+      });
+      actions.appendChild(ackBtn);
+    }
+
+    if (state !== "resolved") {
+      const resBtn = document.createElement("button");
+      resBtn.type = "button";
+      resBtn.className = "btn btn-primary btn-xs";
+      resBtn.textContent = "Mark Resolved";
+      resBtn.addEventListener("click", () => {
+        const cur = loadAlertStates();
+        cur[item.id] = "resolved";
+        saveAlertStates(cur);
+        renderSmartAlertCenter();
+      });
+      actions.appendChild(resBtn);
+    } else {
+      const reopenBtn = document.createElement("button");
+      reopenBtn.type = "button";
+      reopenBtn.className = "btn btn-outline btn-xs";
+      reopenBtn.textContent = "Reopen Alert";
+      reopenBtn.addEventListener("click", () => {
+        const cur = loadAlertStates();
+        delete cur[item.id];
+        saveAlertStates(cur);
+        renderSmartAlertCenter();
+      });
+      actions.appendChild(reopenBtn);
+    }
+
+    card.appendChild(actions);
     anomalyCardsContainer.appendChild(card);
   }
 }
@@ -691,6 +803,8 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
     const tariffVal = tariffInput.value || "7.5";
     const budgetVal = budgetInput.value || "15000";
     const scenarioVal = scenarioSelect.value || "night_spike";
+    const alertRatioVal = ruleRatioSelect ? ruleRatioSelect.value : "1.8";
+    const nightLimitVal = ruleNightLimitInput ? ruleNightLimitInput.value : "3.5";
     if (downloadCsvLink) {
       downloadCsvLink.href = `/api/sample_csv?scenario=${encodeURIComponent(scenarioVal)}`;
     }
@@ -698,7 +812,7 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
 
     if (useSampleOnly || !fileInput.files.length) {
       const seedVal = useFreshSeed ? (runCounter += 1) * 137 + (Date.now() % 997) : 0;
-      const q = `tariff=${encodeURIComponent(tariffVal)}&budget=${encodeURIComponent(budgetVal)}&scenario=${encodeURIComponent(scenarioVal)}&seed=${seedVal}`;
+      const q = `tariff=${encodeURIComponent(tariffVal)}&budget=${encodeURIComponent(budgetVal)}&scenario=${encodeURIComponent(scenarioVal)}&seed=${seedVal}&alert_ratio=${encodeURIComponent(alertRatioVal)}&night_limit=${encodeURIComponent(nightLimitVal)}`;
       response = await fetch(`/api/analyze?${q}`, { cache: "no-store" });
     } else {
       const formData = new FormData();
@@ -706,6 +820,8 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
       formData.append("tariff", tariffVal);
       formData.append("budget", budgetVal);
       formData.append("scenario", scenarioVal);
+      formData.append("alert_ratio", alertRatioVal);
+      formData.append("night_limit", nightLimitVal);
       response = await fetch("/api/analyze", {
         method: "POST",
         body: formData,
@@ -746,7 +862,7 @@ async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
 
     renderAlert(payload.primary_alert);
     renderOverview(payload);
-    renderDetective(payload.detective, payload.summary.tariff_per_unit);
+    renderSmartAlertCenter();
     renderHeatmap(payload.heatmap);
     renderPredictorAndSlots(payload);
     renderAdvisorCarbonAndScore(payload);
@@ -813,6 +929,78 @@ filterAnomaliesCheckbox.addEventListener("change", () => {
 simTariff.addEventListener("input", updateSimulator);
 simReduction.addEventListener("input", updateSimulator);
 simFixWaste.addEventListener("change", updateSimulator);
+
+alertRulesForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  runAnalysis(false, false);
+});
+
+for (const btn of alertFilterButtons) {
+  btn.addEventListener("click", () => {
+    activeAlertFilter = btn.dataset.alertFilter;
+    for (const b of alertFilterButtons) {
+      b.classList.toggle("is-active", b === btn);
+    }
+    renderSmartAlertCenter();
+  });
+}
+
+triggerTestAlertBtn.addEventListener("click", () => {
+  const now = new Date();
+  const timeStr = now.toTimeString().slice(0, 8);
+  const tariff = Number(tariffInput.value || 7.5);
+  testAlerts.unshift({
+    id: `test-${Date.now()}`,
+    category: "Live Test Trigger",
+    severity: "Critical",
+    title: `Simulated Night Fault Alert (6.0 units)`,
+    timestamp: `Today ${timeStr}`,
+    metric_summary: "6.00 kWh vs 2.00 kWh baseline (3.0x)",
+    suspect: "Unusual appliance usage or potential electrical fault",
+    action: "Inspect high-draw circuits immediately.",
+    cost_impact: Number((4.0 * tariff).toFixed(2)),
+  });
+  activeAlertFilter = "all";
+  for (const b of alertFilterButtons) {
+    b.classList.toggle("is-active", b.dataset.alertFilter === "all");
+  }
+  renderSmartAlertCenter();
+});
+
+resetAlertStatesBtn.addEventListener("click", () => {
+  testAlerts = [];
+  saveAlertStates({});
+  renderSmartAlertCenter();
+});
+
+exportAlertsBtn.addEventListener("click", () => {
+  const states = loadAlertStates();
+  const alerts = getCombinedAlerts();
+  const lines = [
+    "PowerWatch Smart Alert Center — Incident Report",
+    `Generated: ${new Date().toLocaleString()}`,
+    `Spike Sensitivity: ${ruleRatioSelect.value}x | Night Limit: ${ruleNightLimitInput.value} kWh`,
+    "------------------------------------------------------------",
+  ];
+  if (alerts.length === 0) {
+    lines.push("No active or historical alerts.");
+  } else {
+    for (const a of alerts) {
+      const st = (states[a.id] || "open").toUpperCase();
+      lines.push(`[${st}] [${a.severity}] ${a.title} (${a.timestamp})`);
+      lines.push(`  Metrics: ${a.metric_summary}`);
+      lines.push(`  Suspect: ${a.suspect}`);
+      lines.push(`  Action:  ${a.action} | Est. Cost Impact: Rs. ${a.cost_impact}`);
+    }
+  }
+  const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "powerwatch_alert_report.txt";
+  a.click();
+  URL.revokeObjectURL(url);
+});
 
 window.addEventListener("DOMContentLoaded", () => {
   runAnalysis(true);

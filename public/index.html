@@ -38,8 +38,8 @@
           </li>
           <li>
             <button type="button" class="nav-item" data-view="anomalies">
-              <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <span>AI Energy Detective</span>
+              <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span>Smart Alert Center</span>
               <span id="nav-anomaly-badge" class="nav-badge" hidden>0</span>
             </button>
           </li>
@@ -151,7 +151,7 @@
                 <span class="severity-pill">AI ENERGY DETECTIVE &mdash; POWERWATCH ALERT</span>
                 <span id="alert-timestamp" class="mono-tag">--</span>
               </div>
-              <button type="button" class="btn-text" id="view-all-anomalies-btn">Open AI Energy Detective &rarr;</button>
+              <button type="button" class="btn-text" id="view-all-anomalies-btn">Open Smart Alert Center &rarr;</button>
             </div>
             <div class="incident-metrics">
               <div class="incident-stat">
@@ -273,17 +273,60 @@
           </section>
         </div>
 
-        <!-- VIEW 2: AI ENERGY DETECTIVE -->
+        <!-- VIEW 2: SMART ALERT CENTER & AI ENERGY DETECTIVE -->
         <div id="view-anomalies" class="view-section" hidden>
+          <!-- Alert Rules Configurator -->
+          <section class="card" aria-labelledby="alert-rules-heading">
+            <div class="card-head">
+              <div>
+                <h2 id="alert-rules-heading" class="card-title">Smart Alert Rules &amp; Thresholds</h2>
+                <p class="card-subtitle">Configure detection thresholds, run a live test alert, or export an incident report.</p>
+              </div>
+              <div class="alert-toolbar-btns">
+                <button type="button" id="trigger-test-alert-btn" class="btn btn-outline btn-sm">Simulate Test Alert</button>
+                <button type="button" id="export-alerts-btn" class="btn btn-outline btn-sm">Export Report</button>
+              </div>
+            </div>
+
+            <form id="alert-rules-form" class="controls-form">
+              <div class="field field-compact">
+                <label for="rule-ratio">Spike Sensitivity</label>
+                <select id="rule-ratio" name="alert_ratio">
+                  <option value="1.5">1.5x Baseline (Strict)</option>
+                  <option value="1.8" selected>1.8x Baseline (Default)</option>
+                  <option value="2.2">2.2x Baseline (Moderate)</option>
+                  <option value="2.5">2.5x Baseline (Severe Only)</option>
+                </select>
+              </div>
+
+              <div class="field field-compact">
+                <label for="rule-night-limit">Night Limit (kWh)</label>
+                <input type="number" id="rule-night-limit" name="night_limit" value="3.5" min="1.0" max="20.0" step="0.5">
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" id="apply-rules-btn" class="btn btn-primary">Apply Rules</button>
+                <button type="button" id="reset-alert-states-btn" class="btn btn-outline">Reset Alert States</button>
+              </div>
+            </form>
+          </section>
+
+          <!-- Alert Feed & Status Tabs -->
           <section class="card" aria-labelledby="anomalies-heading">
             <div class="card-head">
               <div>
-                <h2 id="anomalies-heading" class="card-title">AI Energy Detective — Anomaly &amp; Root-Cause Diagnostics</h2>
-                <p class="card-subtitle">Automated suspect classification, Z-score deviation, and inspection steps for every spike.</p>
+                <h2 id="anomalies-heading" class="card-title">Smart Alert Center &mdash; Active Incident Queue</h2>
+                <p class="card-subtitle">Acknowledge or resolve alerts as you inspect appliances and circuits.</p>
+              </div>
+              <div class="alert-filter-group" role="group" aria-label="Filter alerts by status">
+                <button type="button" class="filter-pill is-active" data-alert-filter="all">All (<span id="count-all">0</span>)</button>
+                <button type="button" class="filter-pill" data-alert-filter="open">Open (<span id="count-open">0</span>)</button>
+                <button type="button" class="filter-pill" data-alert-filter="acknowledged">Acknowledged (<span id="count-ack">0</span>)</button>
+                <button type="button" class="filter-pill" data-alert-filter="resolved">Resolved (<span id="count-res">0</span>)</button>
               </div>
             </div>
             <div id="anomaly-cards-container" class="anomaly-grid">
-              <p class="muted-text">Loading AI Energy Detective diagnostics...</p>
+              <p class="muted-text">Loading Smart Alert Center...</p>
             </div>
           </section>
         </div>
