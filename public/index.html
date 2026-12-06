@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PowerWatch — Electricity Consumption &amp; Waste Detector</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+  <script src="/script.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div>
+        <h1>PowerWatch</h1>
+        <p class="subtitle">Electricity Consumption Analysis &amp; Waste Detection System</p>
+      </div>
+      <div class="header-meta">
+        <span>Python Course Project</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="panel" aria-labelledby="controls-heading">
+      <h2 id="controls-heading" class="section-title">Dataset &amp; Tariff Settings</h2>
+      <form id="analyze-form" class="controls-form" action="/api/analyze" method="POST" aria-labelledby="controls-heading">
+        <div class="field">
+          <label for="csv-file">Upload Consumption CSV (optional)</label>
+          <input type="file" id="csv-file" name="file" accept=".csv,text/csv" aria-describedby="csv-help">
+          <span id="csv-help" class="hint">Columns required: <code>date</code>, <code>hour</code>, <code>units</code></span>
+        </div>
+
+        <div class="field field-tariff">
+          <label for="tariff-input">Electricity Rate (Rs. / unit)</label>
+          <input type="number" id="tariff-input" name="tariff" value="7.50" min="0.50" max="100" step="0.25" required aria-describedby="tariff-help">
+          <span id="tariff-help" class="hint">Used to calculate monthly bill and waste estimate.</span>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" id="submit-btn" class="btn btn-primary">Analyze Data</button>
+          <button type="button" id="sample-btn" class="btn btn-secondary">Reset to Sample Data</button>
+          <a href="/api/sample-csv" class="btn btn-link">Download Sample CSV</a>
+        </div>
+      </form>
+      <p id="status-msg" class="status-msg" role="status" aria-live="polite"></p>
+    </section>
+
+    <section id="alert-section" class="alert-box" aria-live="polite" hidden>
+      <div class="alert-header">
+        <span class="alert-tag">POWERWATCH ALERT — Unusual Usage</span>
+        <span id="alert-timestamp" class="alert-time"></span>
+      </div>
+      <div class="alert-body">
+        <div class="alert-stat">
+          <strong id="alert-units" class="alert-big">6.0 units</strong>
+          <span id="alert-slot-desc" class="alert-sub">Night-time consumption</span>
+        </div>
+        <div class="alert-stat">
+          <span id="alert-baseline" class="alert-label">Normal baseline: 2.0 units</span>
+          <strong id="alert-ratio" class="alert-multiplier">3.0x the normal baseline</strong>
+        </div>
+      </div>
+      <p id="alert-explanation" class="alert-message"></p>
+      <p class="alert-note">Note: Statistical outlier detection from logged readings, not a direct hardware fault diagnosis.</p>
+    </section>
+
+    <section aria-labelledby="summary-heading">
+      <h2 id="summary-heading" class="visually-hidden">Summary Metrics</h2>
+      <div class="kpi-grid">
+        <article class="kpi-card">
+          <p class="kpi-label">Total Logged Usage</p>
+          <p id="kpi-total-units" class="kpi-value">--</p>
+          <p id="kpi-days" class="kpi-meta">--</p>
+        </article>
+        <article class="kpi-card">
+          <p class="kpi-label">Daily Average &amp; Forecast</p>
+          <p id="kpi-avg-daily" class="kpi-value">--</p>
+          <p id="kpi-forecast" class="kpi-meta">--</p>
+        </article>
+        <article class="kpi-card">
+          <p class="kpi-label">Estimated Monthly Bill</p>
+          <p id="kpi-monthly-bill" class="kpi-value">--</p>
+          <p id="kpi-monthly-units" class="kpi-meta">--</p>
+        </article>
+        <article class="kpi-card">
+          <p class="kpi-label">Unusual Spikes Detected</p>
+          <p id="kpi-anomalies" class="kpi-value">--</p>
+          <p id="kpi-waste-cost" class="kpi-meta">--</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="charts-grid" aria-label="Consumption Charts">
+      <article class="panel chart-panel">
+        <h2 class="section-title">Consumption Timeline &amp; Slot Baseline</h2>
+        <p class="chart-subtitle">Blue line shows hourly units; dashed gray line shows normal slot baseline; red points mark anomalies.</p>
+        <div class="chart-box">
+          <canvas id="timeline-chart" aria-label="Hourly electricity consumption chart"></canvas>
+        </div>
+      </article>
+
+      <article class="panel chart-panel">
+        <h2 class="section-title">Daily Total Consumption (kWh)</h2>
+        <p class="chart-subtitle">Total electricity units consumed per day across the dataset.</p>
+        <div class="chart-box">
+          <canvas id="daily-chart" aria-label="Daily total consumption bar chart"></canvas>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel" aria-labelledby="tips-heading">
+      <h2 id="tips-heading" class="section-title">Observations &amp; Saving Suggestions</h2>
+      <ul id="recommendations-list" class="tips-list">
+        <li>Loading recommendations...</li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-labelledby="readings-caption">
+      <div class="table-toolbar">
+        <h2 id="readings-caption" class="section-title">Electricity Readings Log</h2>
+        <div class="checkbox-row">
+          <input type="checkbox" id="filter-anomalies" name="filter_anomalies">
+          <label for="filter-anomalies">Show anomalies only</label>
+        </div>
+      </div>
+
+      <div tabindex="0" role="region" aria-labelledby="readings-caption" class="table-wrapper">
+        <table class="readings-table">
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col">Hour</th>
+              <th scope="col">Period</th>
+              <th scope="col">Units (kWh)</th>
+              <th scope="col">Baseline</th>
+              <th scope="col">Ratio</th>
+              <th scope="col">Status</th>
+              <th scope="col">Note</th>
+            </tr>
+          </thead>
+          <tbody id="readings-tbody">
+            <tr>
+              <td colspan="8">Loading readings...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>PowerWatch &mdash; Python Electricity Monitoring &amp; Anomaly Detection Project</p>
+    </div>
+  </footer>
+</body>
+</html>
