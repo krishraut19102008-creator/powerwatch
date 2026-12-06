@@ -1,5 +1,6 @@
 import csv
 import io
+import random
 import statistics
 from collections import defaultdict
 from pathlib import Path
@@ -653,17 +654,45 @@ def analyze_readings(readings: list[dict], tariff: float, budget: float) -> dict
     }
 
 
-def load_sample_csv(scenario: str = "night_spike") -> str:
-    """Return CSV data for the selected built-in demo scenario."""
+def load_sample_csv(scenario: str = "night_spike", seed: int = 0) -> str:
+    """Return CSV data for the selected demo scenario, optionally applying live meter variation."""
     if scenario == "heavy_week":
-        return SCENARIO_HEAVY_WEEK
-    if scenario == "efficient_home":
-        return SCENARIO_EFFICIENT_HOME
+        base_csv = SCENARIO_HEAVY_WEEK
+    elif scenario == "efficient_home":
+        base_csv = SCENARIO_EFFICIENT_HOME
+    else:
+        base_csv = FALLBACK_SAMPLE_CSV
+        for path in (API_DIR / "sample_usage.csv", BASE_DIR / "data" / "sample_usage.csv"):
+            if path.is_file():
+                base_csv = path.read_text(encoding="utf-8")
+                break
 
-    for path in (API_DIR / "sample_usage.csv", BASE_DIR / "data" / "sample_usage.csv"):
-        if path.is_file():
-            return path.read_text(encoding="utf-8")
-    return FALLBACK_SAMPLE_CSV
+    if seed <= 0:
+        return base_csv
+
+    rng = random.Random(seed)
+    rows = parse_csv_rows(base_csv)
+    scale = rng.uniform(0.82, 1.25)
+
+    # Pick 1 to 3 hours to inject fresh realistic spikes (unless efficient_home has 0..1)
+    max_spikes = 1 if scenario == "efficient_home" else rng.randint(1, 3)
+    spike_indices = set(rng.sample(range(len(rows)), k=min(max_spikes, len(rows))))
+
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["date", "hour", "units", "note"])
+
+    for idx, r in enumerate(rows):
+        jitter = rng.uniform(0.85, 1.18)
+        new_units = round(max(0.4, r["units"] * scale * jitter), 2)
+        note = r["note"]
+        if idx in spike_indices and scenario != "efficient_home":
+            mult = rng.uniform(2.3, 3.4)
+            new_units = round(max(5.2, r["units"] * mult), 2)
+            note = f"Simulated {r['slot'].lower()} surge"
+        writer.writerow([r["date"], r["hour"], new_units, note])
+
+    return out.getvalue()
 
 
 def handle_analyze_request(req):
@@ -684,6 +713,11 @@ def handle_analyze_request(req):
     except ValueError:
         return {"error": "Invalid monthly budget provided."}, 400
 
+    try:
+        seed = int(req.form.get("seed") or req.args.get("seed") or "0")
+    except ValueError:
+        seed = 0
+
     scenario = (req.form.get("scenario") or req.args.get("scenario") or "night_spike").strip()
 
     csv_text = None
@@ -698,7 +732,7 @@ def handle_analyze_request(req):
             csv_text = str(req.json["csv"])
 
     if not csv_text:
-        csv_text = load_sample_csv(scenario)
+        csv_text = load_sample_csv(scenario, seed=seed)
 
     try:
         readings = parse_csv_rows(csv_text)

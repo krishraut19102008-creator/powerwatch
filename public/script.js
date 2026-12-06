@@ -105,6 +105,7 @@ let applianceChart = null;
 let hourlyProfileChart = null;
 let dailyChart = null;
 let latestPayload = null;
+let runCounter = 0;
 
 function setStatus(text, isError = false) {
   statusMsg.textContent = text;
@@ -681,7 +682,7 @@ function renderCharts(data) {
   });
 }
 
-async function runAnalysis(useSampleOnly = false) {
+async function runAnalysis(useSampleOnly = false, useFreshSeed = false) {
   submitBtn.disabled = true;
   setStatus("Running Python consumption, prediction, and anomaly diagnostics...");
   setApiState("status-pending", "Analyzing...", "Running Python Engine");
@@ -696,7 +697,8 @@ async function runAnalysis(useSampleOnly = false) {
     let response;
 
     if (useSampleOnly || !fileInput.files.length) {
-      const q = `tariff=${encodeURIComponent(tariffVal)}&budget=${encodeURIComponent(budgetVal)}&scenario=${encodeURIComponent(scenarioVal)}`;
+      const seedVal = useFreshSeed ? (runCounter += 1) * 137 + (Date.now() % 997) : 0;
+      const q = `tariff=${encodeURIComponent(tariffVal)}&budget=${encodeURIComponent(budgetVal)}&scenario=${encodeURIComponent(scenarioVal)}&seed=${seedVal}`;
       response = await fetch(`/api/analyze?${q}`, { cache: "no-store" });
     } else {
       const formData = new FormData();
@@ -755,7 +757,13 @@ async function runAnalysis(useSampleOnly = false) {
     requestAnimationFrame(resizeAllCharts);
 
     const nowStr = new Date().toLocaleTimeString();
-    setStatus(`Analysis updated (${nowStr}): ${payload.summary.total_readings} readings processed from ${sourceLabel}.`);
+    const modeNote = useFreshSeed && !fileInput.files.length ? " (Live simulation)" : "";
+    setStatus(`Analysis updated (${nowStr})${modeNote}: ${payload.summary.total_readings} readings processed from ${sourceLabel}.`);
+    for (const card of document.querySelectorAll(".kpi-card")) {
+      card.classList.remove("kpi-flash");
+      void card.offsetWidth;
+      card.classList.add("kpi-flash");
+    }
   } catch (err) {
     setApiState("status-err", "API Unreachable", "Run python3 api/index.py locally");
     setStatus("Could not reach the Python analysis API. Ensure Flask is running or deployed.", true);
@@ -777,12 +785,21 @@ mobileNavBtn.addEventListener("click", () => {
 
 form.addEventListener("submit", (e) => {
   e.preventDefault();
-  runAnalysis(false);
+  runAnalysis(false, true);
+});
+
+scenarioSelect.addEventListener("change", () => {
+  fileInput.value = "";
+  runAnalysis(true, false);
 });
 
 sampleBtn.addEventListener("click", () => {
   fileInput.value = "";
-  runAnalysis(true);
+  scenarioSelect.value = "night_spike";
+  tariffInput.value = "7.50";
+  budgetInput.value = "15000";
+  runCounter = 0;
+  runAnalysis(true, false);
 });
 
 filterSlotSelect.addEventListener("change", () => {
