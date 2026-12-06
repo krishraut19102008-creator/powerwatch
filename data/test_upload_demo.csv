@@ -1,0 +1,73 @@
+date,hour,units,note
+2026-12-01,00:00,1.6,Night standby
+2026-12-01,01:00,1.5,Night standby
+2026-12-01,02:00,1.6,Night standby
+2026-12-01,03:00,1.5,Night standby
+2026-12-01,04:00,1.6,Night standby
+2026-12-01,05:00,1.8,Early morning
+2026-12-01,06:00,2.9,Morning geyser
+2026-12-01,07:00,3.4,Kitchen & kettle
+2026-12-01,08:00,3.1,Morning load
+2026-12-01,09:00,2.4,Daytime load
+2026-12-01,10:00,2.2,Daytime load
+2026-12-01,11:00,2.3,Daytime load
+2026-12-01,12:00,2.7,Afternoon load
+2026-12-01,13:00,2.9,Afternoon load
+2026-12-01,14:00,2.6,Afternoon load
+2026-12-01,15:00,2.5,Afternoon load
+2026-12-01,16:00,2.8,Afternoon load
+2026-12-01,17:00,3.2,Evening start
+2026-12-01,18:00,4.1,Lighting & TV
+2026-12-01,19:00,4.6,Evening peak
+2026-12-01,20:00,4.8,Evening peak
+2026-12-01,21:00,4.2,Evening load
+2026-12-01,22:00,2.9,Late evening
+2026-12-01,23:00,1.9,Night transition
+2026-12-02,00:00,1.5,Night standby
+2026-12-02,01:00,1.6,Night standby
+2026-12-02,02:00,7.8,Unattended AC / water pump left ON
+2026-12-02,03:00,1.6,Night standby
+2026-12-02,04:00,1.5,Night standby
+2026-12-02,05:00,1.9,Early morning
+2026-12-02,06:00,3.0,Morning geyser
+2026-12-02,07:00,3.5,Kitchen & kettle
+2026-12-02,08:00,3.2,Morning load
+2026-12-02,09:00,2.5,Daytime load
+2026-12-02,10:00,2.3,Daytime load
+2026-12-02,11:00,2.4,Daytime load
+2026-12-02,12:00,2.8,Afternoon load
+2026-12-02,13:00,6.9,High-draw appliance spike
+2026-12-02,14:00,2.7,Afternoon load
+2026-12-02,15:00,2.6,Afternoon load
+2026-12-02,16:00,2.9,Afternoon load
+2026-12-02,17:00,3.3,Evening start
+2026-12-02,18:00,4.2,Lighting & TV
+2026-12-02,19:00,4.7,Evening peak
+2026-12-02,20:00,4.9,Evening peak
+2026-12-02,21:00,4.1,Evening load
+2026-12-02,22:00,2.8,Late evening
+2026-12-02,23:00,1.8,Night transition
+2026-12-03,00:00,1.6,Night standby
+2026-12-03,01:00,1.5,Night standby
+2026-12-03,02:00,1.6,Night standby
+2026-12-03,03:00,1.5,Night standby
+2026-12-03,04:00,1.6,Night standby
+2026-12-03,05:00,1.7,Early morning
+2026-12-03,06:00,2.8,Morning geyser
+2026-12-03,07:00,7.2,Faulty geyser thermostat spike
+2026-12-03,08:00,3.1,Morning load
+2026-12-03,09:00,2.4,Daytime load
+2026-12-03,10:00,2.1,Daytime load
+2026-12-03,11:00,2.2,Daytime load
+2026-12-03,12:00,2.6,Afternoon load
+2026-12-03,13:00,2.8,Afternoon load
+2026-12-03,14:00,2.5,Afternoon load
+2026-12-03,15:00,2.4,Afternoon load
+2026-12-03,16:00,2.7,Afternoon load
+2026-12-03,17:00,3.1,Evening start
+2026-12-03,18:00,3.9,Lighting & TV
+2026-12-03,19:00,4.4,Evening peak
+2026-12-03,20:00,4.6,Evening peak
+2026-12-03,21:00,4.0,Evening load
+2026-12-03,22:00,2.7,Late evening
+2026-12-03,23:00,1.7,Night transition
